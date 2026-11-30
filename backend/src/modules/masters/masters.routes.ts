@@ -353,6 +353,33 @@ adminMastersRouter.put('/document-rules', requireAdmin, async (req, res, next) =
   }
 });
 
+adminMastersRouter.delete('/document-rules/:id', requireAdmin, requireSuperAdmin, async (req, res, next) => {
+  try {
+    const id = String(req.params.id);
+    const existing = await prisma.courseDocumentRule.findUnique({ where: { id } });
+    if (!existing) throw new AppError(404, 'Document rule not found');
+    await prisma.courseDocumentRule.delete({ where: { id } });
+    res.json({ ok: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
+adminMastersRouter.delete('/document-types/:id', requireAdmin, requireSuperAdmin, async (req, res, next) => {
+  try {
+    const id = String(req.params.id);
+    const submissionsCount = await prisma.studentDocument.count({ where: { documentTypeId: id } });
+    if (submissionsCount > 0) {
+      throw new AppError(409, 'Cannot delete a document type that students have already submitted');
+    }
+    await prisma.courseDocumentRule.deleteMany({ where: { documentTypeId: id } });
+    await prisma.documentType.delete({ where: { id } });
+    res.json({ ok: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
 // ============================================================================
 // SYSTEM SETTINGS (REFERRAL PROGRAM TOGGLE)
 // ============================================================================
