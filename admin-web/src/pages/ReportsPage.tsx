@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { api, authenticatedFileUrl } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
+import { StudentDetailModal } from '../components/StudentDetailModal';
 
 export function ReportsPage() {
   const { admin, selectedCollegeId } = useAuth();
@@ -8,6 +9,7 @@ export function ReportsPage() {
   const [users, setUsers] = useState<any[]>([]);
   const [colleges, setColleges] = useState<any[]>([]);
   const [staffForm, setStaffForm] = useState({ name: '', email: '', password: '', collegeId: '' });
+  const [selectedStudentId, setSelectedStudentId] = useState<string | null>(null);
   const [msg, setMsg] = useState('');
 
   async function load() {
@@ -64,7 +66,16 @@ export function ReportsPage() {
             {receipts.map((r) => (
               <tr key={r.id}>
                 <td className="py-2.5 pr-3 font-mono font-bold text-indigo-700">{r.receiptNo}</td>
-                <td className="py-2.5 px-3">{r.student.studentName} ({r.student.registrationNo})</td>
+                <td className="py-2.5 px-3">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedStudentId(r.student.id)}
+                    className="font-semibold text-indigo-700 hover:underline"
+                  >
+                    {r.student.studentName}
+                  </button>{' '}
+                  <span className="text-slate-500">({r.student.registrationNo})</span>
+                </td>
                 <td className="py-2.5 px-3">{r.college.code}</td>
                 <td className="py-2.5 px-3">{r.paymentMode}</td>
                 <td className="py-2.5 px-3 font-bold">₹{r.amount.toLocaleString('en-IN')}</td>
@@ -104,6 +115,8 @@ export function ReportsPage() {
           </div>
         </div>
       )}
+
+      <StudentDetailModal studentId={selectedStudentId} onClose={() => setSelectedStudentId(null)} />
     </div>
   );
 }

@@ -143,6 +143,66 @@ adminMastersRouter.post('/courses', requireAdmin, async (req, res, next) => {
   }
 });
 
+const updateCourseSchema = z.object({
+  name: z.string().min(2).optional(),
+  code: z.string().min(2).optional(),
+  admissionType: z.nativeEnum(AdmissionType).optional(),
+  durationYears: z.coerce.number().int().min(1).max(6).optional(),
+  isActive: z.boolean().optional(),
+});
+
+adminMastersRouter.patch('/courses/:id', requireAdmin, requireSuperAdmin, async (req, res, next) => {
+  try {
+    const id = String(req.params.id);
+    const body = updateCourseSchema.parse(req.body);
+    const existing = await prisma.course.findUnique({ where: { id } });
+    if (!existing) throw new AppError(404, 'Course not found');
+
+    const updated = await prisma.course.update({
+      where: { id },
+      data: {
+        ...(body.name !== undefined ? { name: body.name.trim() } : {}),
+        ...(body.code !== undefined ? { code: body.code.trim().toUpperCase() } : {}),
+        ...(body.admissionType !== undefined ? { admissionType: body.admissionType } : {}),
+        ...(body.durationYears !== undefined ? { durationYears: body.durationYears } : {}),
+        ...(body.isActive !== undefined ? { isActive: body.isActive } : {}),
+      },
+    });
+    res.json({ course: updated });
+  } catch (err) {
+    next(err);
+  }
+});
+
+adminMastersRouter.delete('/courses/:id', requireAdmin, requireSuperAdmin, async (req, res, next) => {
+  try {
+    const id = String(req.params.id);
+    const existing = await prisma.course.findUnique({ where: { id } });
+    if (!existing) throw new AppError(404, 'Course not found');
+
+    const [studentCount, enquiryCount] = await Promise.all([
+      prisma.student.count({ where: { courseId: id } }),
+      prisma.enquiry.count({ where: { courseId: id } }),
+    ]);
+    if (studentCount > 0 || enquiryCount > 0) {
+      throw new AppError(
+        409,
+        `Cannot delete course "${existing.name}" because it has ${studentCount} student(s) and ${enquiryCount} enquiry(ies). You can mark it inactive via Edit instead.`,
+      );
+    }
+
+    await prisma.$transaction(async (tx) => {
+      await tx.courseDocumentRule.deleteMany({ where: { courseId: id } });
+      await tx.feeStructure.deleteMany({ where: { courseId: id } });
+      await tx.course.delete({ where: { id } });
+    });
+
+    res.json({ ok: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
 // ============================================================================
 // FEE STRUCTURES & CUSTOM FEE HEADS (RECEIPTED vs ADMIN-ONLY)
 // ============================================================================

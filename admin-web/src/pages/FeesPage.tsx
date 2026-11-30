@@ -1,29 +1,16 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { api, authenticatedFileUrl } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
+import { StudentSearchSelect } from '../components/StudentSearchSelect';
 
 export function FeesPage() {
   const { selectedCollegeId } = useAuth();
-  const [students, setStudents] = useState<any[]>([]);
+  const [refreshKey, setRefreshKey] = useState(0);
   const [customForm, setCustomForm] = useState({ studentId: '', title: '', amount: '', isReceipted: true, referenceNote: '' });
   const [payForm, setPayForm] = useState({ studentId: '', amount: '', paymentMode: 'OFFLINE_CASH', referenceNote: '' });
   const [message, setMessage] = useState('');
   const [receiptId, setReceiptId] = useState<string | null>(null);
   const [error, setError] = useState('');
-
-  async function loadStudents() {
-    const q = selectedCollegeId !== 'ALL' ? `?collegeId=${selectedCollegeId}` : '';
-    const res = await api.get<{ students: any[] }>(`/admin/students${q}`);
-    setStudents(res.students);
-    if (res.students[0]) {
-      setCustomForm((p) => ({ ...p, studentId: p.studentId || res.students[0].id }));
-      setPayForm((p) => ({ ...p, studentId: p.studentId || res.students[0].id }));
-    }
-  }
-
-  useEffect(() => {
-    loadStudents().catch(() => {});
-  }, [selectedCollegeId]);
 
   async function submitCustomCharge(e: React.FormEvent) {
     e.preventDefault();
@@ -43,7 +30,7 @@ export function FeesPage() {
           : 'Non-receipted internal fee recorded (Admin-Only, hidden from Student App).',
       );
       setCustomForm((p) => ({ ...p, title: '', amount: '', referenceNote: '' }));
-      await loadStudents();
+      setRefreshKey((k) => k + 1);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to add charge');
     }
@@ -64,7 +51,7 @@ export function FeesPage() {
       setMessage(`Offline payment recorded! Receipt No: ${res.receipt.receiptNo}`);
       setReceiptId(res.receipt.id);
       setPayForm((p) => ({ ...p, amount: '', referenceNote: '' }));
-      await loadStudents();
+      setRefreshKey((k) => k + 1);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to record payment');
     }
@@ -95,11 +82,14 @@ export function FeesPage() {
           <h2 className="text-sm font-bold text-slate-900">Add Custom Fee or Non-Receipted Charge</h2>
           <div>
             <label className="font-semibold text-slate-600">Select Student*</label>
-            <select required value={customForm.studentId} onChange={(e) => setCustomForm({ ...customForm, studentId: e.target.value })} className="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300">
-              {students.map((s) => (
-                <option key={s.id} value={s.id}>{s.registrationNo} — {s.studentName} (Pending: ₹{s.pendingFee})</option>
-              ))}
-            </select>
+            <StudentSearchSelect
+              key={`c-${refreshKey}`}
+              required
+              collegeId={selectedCollegeId}
+              value={customForm.studentId}
+              onChange={(studentId) => setCustomForm({ ...customForm, studentId })}
+              placeholder="Search student by Reg No, Name, Mobile..."
+            />
           </div>
           <div>
             <label className="font-semibold text-slate-600">Fee Title* (e.g., Hostel Fee, Back Form Fee)</label>
@@ -121,11 +111,14 @@ export function FeesPage() {
           <h2 className="text-sm font-bold text-slate-900">Record Offline / Counter Payment</h2>
           <div>
             <label className="font-semibold text-slate-600">Select Student*</label>
-            <select required value={payForm.studentId} onChange={(e) => setPayForm({ ...payForm, studentId: e.target.value })} className="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300">
-              {students.map((s) => (
-                <option key={s.id} value={s.id}>{s.registrationNo} — {s.studentName} (Pending: ₹{s.pendingFee})</option>
-              ))}
-            </select>
+            <StudentSearchSelect
+              key={`c-${refreshKey}`}
+              required
+              collegeId={selectedCollegeId}
+              value={payForm.studentId}
+              onChange={(studentId) => setPayForm({ ...payForm, studentId })}
+              placeholder="Search student by Reg No, Name, Mobile..."
+            />
           </div>
           <div className="grid grid-cols-2 gap-2">
             <div>

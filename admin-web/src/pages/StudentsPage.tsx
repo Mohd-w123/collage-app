@@ -3,6 +3,8 @@ import { useLocation } from 'react-router-dom';
 import { Search, UserPlus, Eye, KeyRound } from 'lucide-react';
 import { api } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
+import { StudentSearchSelect } from '../components/StudentSearchSelect';
+import { StudentDetailModal } from '../components/StudentDetailModal';
 
 interface StudentRow {
   id: string;
@@ -50,7 +52,6 @@ export function StudentsPage() {
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [showAddModal, setShowAddModal] = useState(Boolean(prefill));
   const [selectedStudentId, setSelectedStudentId] = useState<string | null>(null);
-  const [detailData, setDetailData] = useState<any>(null);
   const [banner, setBanner] = useState('');
   const [error, setError] = useState('');
 
@@ -169,10 +170,8 @@ export function StudentsPage() {
     setBanner(res.message);
   }
 
-  async function openDetails(id: string) {
+  function openDetails(id: string) {
     setSelectedStudentId(id);
-    const res = await api.get(`/admin/students/${id}`);
-    setDetailData(res);
   }
 
   const filteredCourses = courses.filter((c) => c.collegeId === form.collegeId);
@@ -293,12 +292,11 @@ export function StudentsPage() {
 
             <div>
               <label className="font-semibold text-slate-600">Referred By (Existing Student)</label>
-              <select value={form.referrerStudentId} onChange={(e) => setForm({ ...form, referrerStudentId: e.target.value })} className="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300">
-                <option value="">None</option>
-                {students.map((s) => (
-                  <option key={s.id} value={s.id}>{s.registrationNo} — {s.studentName}</option>
-                ))}
-              </select>
+              <StudentSearchSelect
+                value={form.referrerStudentId}
+                onChange={(studentId) => setForm({ ...form, referrerStudentId: studentId })}
+                placeholder="Search referrer by Reg No, Name, Mobile..."
+              />
             </div>
             <div>
               <label className="font-semibold text-slate-600">Referrer Fee Waiver (₹)</label>
@@ -354,7 +352,13 @@ export function StudentsPage() {
               {students.map((s) => (
                 <tr key={s.id} className="hover:bg-slate-50">
                   <td className="py-3 pr-3">
-                    <div className="font-semibold text-slate-900">{s.studentName}</div>
+                    <button
+                      type="button"
+                      onClick={() => openDetails(s.id)}
+                      className="font-semibold text-indigo-700 hover:underline text-left"
+                    >
+                      {s.studentName}
+                    </button>
                     <div className="font-mono text-slate-500">{s.registrationNo} · {s.email}</div>
                   </td>
                   <td className="py-3 px-3">
@@ -395,45 +399,7 @@ export function StudentsPage() {
         </div>
       </div>
 
-      {/* Student Detail Modal */}
-      {selectedStudentId && detailData && (
-        <div className="fixed inset-0 bg-slate-900/50 flex items-center justify-center p-4 z-50">
-          <div className="bg-white rounded-2xl max-w-2xl w-full max-h-[85vh] overflow-y-auto p-5 space-y-4">
-            <div className="flex justify-between items-start">
-              <div>
-                <h3 className="text-base font-bold">{detailData.student.studentName}</h3>
-                <p className="text-xs text-slate-500 font-mono">{detailData.student.registrationNo} · {detailData.student.college.name}</p>
-              </div>
-              <button onClick={() => setSelectedStudentId(null)} className="text-xs px-2.5 py-1 rounded-lg bg-slate-100">Close</button>
-            </div>
-            <div className="grid grid-cols-3 gap-3 text-xs">
-              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
-                <div className="text-slate-500">Total Charges</div>
-                <div className="text-base font-bold">₹{detailData.feeSummary.totalCharges.toLocaleString('en-IN')}</div>
-              </div>
-              <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200">
-                <div className="text-emerald-700">Paid + Waivers</div>
-                <div className="text-base font-bold text-emerald-800">₹{detailData.feeSummary.totalCredits.toLocaleString('en-IN')}</div>
-              </div>
-              <div className="p-3 rounded-xl bg-amber-50 border border-amber-200">
-                <div className="text-amber-700">Pending Balance</div>
-                <div className="text-base font-bold text-amber-800">₹{detailData.feeSummary.pendingFee.toLocaleString('en-IN')}</div>
-              </div>
-            </div>
-            <div className="space-y-1.5 text-xs">
-              <div className="font-bold text-slate-700">Fee Ledger Entries (Including Admin-Only Non-Receipted)</div>
-              {detailData.feeSummary.entries.map((e: any) => (
-                <div key={e.id} className="flex justify-between p-2 rounded-lg bg-slate-50 border border-slate-100">
-                  <span>
-                    {e.title} {!e.isStudentVisible && <span className="ml-1 px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 text-[10px]">Admin-Only</span>}
-                  </span>
-                  <span className="font-semibold">{e.direction === 'CREDIT' ? '− ' : ''}₹{e.amount.toLocaleString('en-IN')}</span>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-      )}
+      <StudentDetailModal studentId={selectedStudentId} onClose={() => setSelectedStudentId(null)} />
     </div>
   );
 }

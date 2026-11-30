@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react';
 import { api } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
+import { StudentDetailModal } from '../components/StudentDetailModal';
 
 export function ReferralsPage() {
   const { selectedCollegeId } = useAuth();
   const [referrals, setReferrals] = useState<any[]>([]);
   const [colleges, setColleges] = useState<any[]>([]);
+  const [selectedStudentId, setSelectedStudentId] = useState<string | null>(null);
   const [error, setError] = useState('');
 
   async function load() {
@@ -56,11 +58,23 @@ export function ReferralsPage() {
             {referrals.map((r) => (
               <tr key={r.id}>
                 <td className="py-2.5 pr-3">
-                  <div className="font-semibold text-slate-900">{r.referrerStudent.studentName}</div>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedStudentId(r.referrerStudent.id)}
+                    className="font-semibold text-indigo-700 hover:underline text-left"
+                  >
+                    {r.referrerStudent.studentName}
+                  </button>
                   <div className="font-mono text-slate-500">{r.referrerStudent.registrationNo}</div>
                 </td>
                 <td className="py-2.5 px-3">
-                  <div className="font-medium text-slate-800">{r.referredStudent.studentName}</div>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedStudentId(r.referredStudent.id)}
+                    className="font-medium text-indigo-700 hover:underline text-left"
+                  >
+                    {r.referredStudent.studentName}
+                  </button>
                   <div className="font-mono text-slate-500">{r.referredStudent.registrationNo}</div>
                 </td>
                 <td className="py-2.5 px-3 font-bold">₹{r.waiverAmount.toLocaleString('en-IN')}</td>
@@ -96,6 +110,8 @@ export function ReferralsPage() {
           ))}
         </div>
       </div>
+
+      <StudentDetailModal studentId={selectedStudentId} onClose={() => setSelectedStudentId(null)} />
     </div>
   );
 }

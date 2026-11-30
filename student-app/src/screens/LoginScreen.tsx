@@ -11,6 +11,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { useStudentAuth } from '../context/AuthContext';
 import { studentApi } from '../lib/api';
 
@@ -18,6 +19,7 @@ export function LoginScreen() {
   const { login } = useStudentAuth();
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [forgotMode, setForgotMode] = useState(false);
   const [busy, setBusy] = useState(false);
 
@@ -79,6 +81,8 @@ export function LoginScreen() {
             value={identifier}
             onChangeText={setIdentifier}
             autoCapitalize="none"
+            autoCorrect={false}
+            keyboardType="email-address"
             placeholder="e.g. NIPC-2025-EE-001"
             style={styles.input}
           />
@@ -86,13 +90,24 @@ export function LoginScreen() {
           {!forgotMode && (
             <>
               <Text style={styles.label}>Password*</Text>
-              <TextInput
-                value={password}
-                onChangeText={setPassword}
-                secureTextEntry
-                placeholder="Enter your password"
-                style={styles.input}
-              />
+              <View style={styles.passwordWrap}>
+                <TextInput
+                  value={password}
+                  onChangeText={setPassword}
+                  secureTextEntry={!showPassword}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  placeholder="Enter your password"
+                  style={styles.passwordInput}
+                />
+                <TouchableOpacity
+                  onPress={() => setShowPassword((prev) => !prev)}
+                  style={styles.eyeBtn}
+                  accessibilityLabel={showPassword ? 'Hide password' : 'Show password'}
+                >
+                  <Ionicons name={showPassword ? 'eye-off-outline' : 'eye-outline'} size={20} color="#64748b" />
+                </TouchableOpacity>
+              </View>
             </>
           )}
 
@@ -163,6 +178,24 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 11,
     fontSize: 14,
+  },
+  passwordWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#f8fafc',
+    borderWidth: 1,
+    borderColor: '#cbd5e1',
+    borderRadius: 12,
+  },
+  passwordInput: {
+    flex: 1,
+    paddingHorizontal: 12,
+    paddingVertical: 11,
+    fontSize: 14,
+  },
+  eyeBtn: {
+    paddingHorizontal: 12,
+    paddingVertical: 10,
   },
   primaryBtn: {
     backgroundColor: '#1e3a8a',

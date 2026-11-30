@@ -174,7 +174,10 @@ studentAuthRouter.post('/login', authLimiter, async (req, res, next) => {
     const rawId = body.identifier.trim();
     const student = await prisma.student.findFirst({
       where: {
-        OR: [{ registrationNo: rawId }, { email: rawId.toLowerCase() }],
+        OR: [
+          { registrationNo: { equals: rawId, mode: 'insensitive' } },
+          { email: rawId.toLowerCase() },
+        ],
       },
       include: {
         college: { select: { id: true, code: true, name: true, city: true } },
@@ -231,7 +234,10 @@ studentAuthRouter.post('/forgot-password', authLimiter, async (req, res, next) =
     const raw = identifier.trim();
     const student = await prisma.student.findFirst({
       where: {
-        OR: [{ registrationNo: raw }, { email: raw.toLowerCase() }],
+        OR: [
+          { registrationNo: { equals: raw, mode: 'insensitive' } },
+          { email: raw.toLowerCase() },
+        ],
       },
     });
 
