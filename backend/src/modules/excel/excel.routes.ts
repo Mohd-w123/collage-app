@@ -1,0 +1,638 @@
+import crypto from 'node:crypto';
+import { Router } from 'express';
+import bcrypt from 'bcryptjs';
+import ExcelJS from 'exceljs';
+import multer from 'multer';
+import { z } from 'zod';
+import {
+  AccountStatus,
+  AdmissionType,
+  DocumentStatus,
+  DuplicateMode,
+  LedgerDirection,
+  LedgerEntryType,
+  ReferralStatus,
+} from '@prisma/client';
+import { prisma } from '../../config/prisma.js';
+import { AppError } from '../../app.js';
+import { requireAdmin, resolveScopedCollegeId } from '../../middleware/auth.js';
+
+export const excelRouter = Router();
+
+const uploadExcel = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 10 * 1024 * 1024 },
+});
+
+function extractCellValue(cell: ExcelJS.Cell): string {
+  const v = cell.value;
+  if (v === null || v === undefined) return '';
+  if (typeof v === 'object') {
+    if ('result' in v && v.result !== undefined && v.result !== null) {
+      return String(v.result).trim();
+    }
+    if ('text' in v && v.text !== undefined) {
+      return String(v.text).trim();
+    }
+    if ('richText' in v && Array.isArray(v.richText)) {
+      return v.richText.map((r) => r.text).join('').trim();
+    }
+    if (v instanceof Date) {
+      const dd = String(v.getDate()).padStart(2, '0');
+      const mm = String(v.getMonth() + 1).padStart(2, '0');
+      const yyyy = v.getFullYear();
+      return `${dd}-${mm}-${yyyy}`;
+    }
+  }
+  return String(v).trim();
+}
+
+function normalizeHeader(h: string): string {
+  return h.replace(/\*/g, '').replace(/\(.*?\)/g, '').trim().toLowerCase().replace(/[\s/]+/g, '_');
+}
+
+function parseAdmissionType(raw: string): AdmissionType {
+  const s = raw.toLowerCase();
+  if (s.includes('direct') || s.includes('2nd')) return AdmissionType.DIRECT_2ND_YEAR;
+  if (s.includes('wp') || s.includes('working')) return AdmissionType.WP;
+  return AdmissionType.REGULAR_1ST_YEAR;
+}
+
+function parseNumber(val: string, fallback = 0): number {
+  if (!val) return fallback;
+  const cleaned = val.replace(/[₹,\s]/g, '');
+  const n = Number(cleaned);
+  return Number.isFinite(n) ? n : NaN;
+}
+
+interface ParsedRow {
+  rowNumber: number;
+  collegeName: string;
+  sessionName: string;
+  courseName: string;
+  admissionTypeRaw: string;
+  studyYear: number;
+  registrationNo: string;
+  studentName: string;
+  fatherName: string;
+  motherName: string;
+  dob: string;
+  gender: string;
+  category: string;
+  studentMobile: string;
+  guardianMobile: string;
+  email: string;
+  aadharNumber: string;
+  abcApaarId: string;
+  address: string;
+  totalApplicableFee: number;
+  registrationOrExtraFee: number;
+  feeWaiverDiscount: number;
+  previouslyPaidAmount: number;
+  pendingFeeAmount: number;
+  lastPaymentReference: string;
+  referredByRegNo: string;
+  portalLoginStatus: AccountStatus;
+  docsAlreadyVerified: boolean;
+}
+
+async function parseWorkbookRows(buffer: Buffer): Promise<{ rows: ParsedRow[]; headerDetectedRow: number }> {
+  const workbook = new ExcelJS.Workbook();
+  await workbook.xlsx.load(buffer as any);
+
+  const sheet = workbook.getWorksheet('Student_Data_Import') ?? workbook.worksheets[0];
+  if (!sheet) {
+    throw new AppError(400, 'Excel workbook has no worksheets');
+  }
+
+  // Detect header row (Row 2 if Row 1 is a merged group banner, else Row 1)
+  let headerRowIdx = 1;
+  for (let r = 1; r <= Math.min(5, sheet.rowCount); r++) {
+    const row = sheet.getRow(r);
+    const values: string[] = [];
+    row.eachCell((cell) => values.push(normalizeHeader(extractCellValue(cell))));
+    if (values.some((v) => v.includes('registration_no')) && values.some((v) => v.includes('college_name'))) {
+      headerRowIdx = r;
+      break;
+    }
+  }
+
+  const headerRow = sheet.getRow(headerRowIdx);
+  const colByKey = new Map<string, number>();
+  headerRow.eachCell((cell, colNumber) => {
+    const norm = normalizeHeader(extractCellValue(cell));
+    if (norm) colByKey.set(norm, colNumber);
+  });
+
+  if (!colByKey.has('registration_no') || !colByKey.has('college_name')) {
+    throw new AppError(
+      400,
+      'Invalid Excel format. Please use the agreed Student_Data_Import template with College_Name* and Registration_No* columns.',
+    );
+  }
+
+  const get = (row: ExcelJS.Row, key: string): string => {
+    const col = colByKey.get(key);
+    if (!col) return '';
+    return extractCellValue(row.getCell(col));
+  };
+
+  const rows: ParsedRow[] = [];
+  for (let r = headerRowIdx + 1; r <= sheet.rowCount; r++) {
+    const row = sheet.getRow(r);
+    const reg = get(row, 'registration_no');
+    const name = get(row, 'student_name');
+    const collegeName = get(row, 'college_name');
+    // Skip completely blank template rows
+    if (!reg && !name && !collegeName) continue;
+
+    const totalFee = parseNumber(get(row, 'total_applicable_fee'), 0);
+    const extraFee = parseNumber(get(row, 'registration_or_extra_fee'), 0);
+    const waiver = parseNumber(get(row, 'fee_waiver_discount'), 0);
+    const paid = parseNumber(get(row, 'previously_paid_amount'), 0);
+    const pendingRaw = get(row, 'pending_fee_amount');
+    const pending = pendingRaw ? parseNumber(pendingRaw, 0) : totalFee + extraFee - waiver - paid;
+
+    const loginRaw = get(row, 'portal_login_status').toLowerCase();
+    const docsRaw = get(row, 'docs_already_verified').toLowerCase();
+
+    rows.push({
+      rowNumber: r,
+      collegeName,
+      sessionName: get(row, 'admission_session'),
+      courseName: get(row, 'course_or_trade'),
+      admissionTypeRaw: get(row, 'admission_type') || 'Regular 1st Year',
+      studyYear: Number(get(row, 'current_study_year') || 1),
+      registrationNo: reg.toUpperCase(),
+      studentName: name,
+      fatherName: get(row, 'father_name'),
+      motherName: get(row, 'mother_name'),
+      dob: get(row, 'dob'),
+      gender: get(row, 'gender') || 'Other',
+      category: get(row, 'category') || 'GEN',
+      studentMobile: get(row, 'student_mobile').replace(/\D/g, ''),
+      guardianMobile: get(row, 'guardian_mobile').replace(/\D/g, ''),
+      email: get(row, 'email_id').toLowerCase(),
+      aadharNumber: get(row, 'aadhar_number').replace(/\D/g, ''),
+      abcApaarId: get(row, 'abc_apaar_id'),
+      address: get(row, 'address'),
+      totalApplicableFee: totalFee,
+      registrationOrExtraFee: extraFee,
+      feeWaiverDiscount: waiver,
+      previouslyPaidAmount: paid,
+      pendingFeeAmount: pending,
+      lastPaymentReference: get(row, 'last_payment_reference'),
+      referredByRegNo: get(row, 'referred_by_reg_no').toUpperCase(),
+      portalLoginStatus: loginRaw === 'inactive' ? AccountStatus.INACTIVE : AccountStatus.ACTIVE,
+      docsAlreadyVerified: docsRaw === 'yes' || docsRaw === 'true' || docsRaw === '1',
+    });
+  }
+
+  return { rows, headerDetectedRow: headerRowIdx };
+}
+
+async function validateRows(rows: ParsedRow[], scopedCollegeId?: string) {
+  const [colleges, courses, sessions, existingStudents] = await Promise.all([
+    prisma.college.findMany(),
+    prisma.course.findMany(),
+    prisma.academicSession.findMany(),
+    prisma.student.findMany({ select: { id: true, registrationNo: true, email: true } }),
+  ]);
+
+  const collegeByName = new Map(colleges.map((c) => [c.name.toLowerCase(), c]));
+  const sessionByName = new Map(sessions.map((s) => [s.name.toLowerCase(), s]));
+  const existingByReg = new Map(existingStudents.map((s) => [s.registrationNo.toUpperCase(), s]));
+  const existingByEmail = new Map(existingStudents.map((s) => [s.email.toLowerCase(), s]));
+
+  const seenRegsInFile = new Set<string>();
+  const seenEmailsInFile = new Set<string>();
+
+  return rows.map((row) => {
+    const errors: string[] = [];
+    const college = collegeByName.get(row.collegeName.toLowerCase());
+    if (!college) {
+      errors.push(`Unknown College_Name "${row.collegeName}"`);
+    } else if (scopedCollegeId && college.id !== scopedCollegeId) {
+      errors.push(`Staff permission denied for college "${college.name}"`);
+    }
+
+    const session = sessionByName.get(row.sessionName.toLowerCase());
+    if (!session) errors.push(`Unknown Admission_Session "${row.sessionName}"`);
+
+    const admissionType = parseAdmissionType(row.admissionTypeRaw);
+    const course = college
+      ? courses.find(
+          (c) =>
+            c.collegeId === college.id &&
+            c.name.toLowerCase() === row.courseName.toLowerCase() &&
+            c.admissionType === admissionType,
+        ) ||
+        courses.find((c) => c.collegeId === college.id && c.name.toLowerCase() === row.courseName.toLowerCase())
+      : undefined;
+    if (college && !course) {
+      errors.push(`Course "${row.courseName}" (${row.admissionTypeRaw}) not found in ${college.code}`);
+    }
+
+    if (!row.registrationNo) errors.push('Registration_No* is required');
+    if (!row.studentName) errors.push('Student_Name* is required');
+    if (!row.fatherName) errors.push('Father_Name* is required');
+    if (!row.dob) errors.push('DOB* is required');
+    if (!row.studentMobile || row.studentMobile.length < 10) errors.push('Valid 10-digit Student_Mobile* required');
+    if (!row.email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(row.email)) errors.push('Valid Email_ID* is required');
+    if (!row.aadharNumber || row.aadharNumber.length !== 12) errors.push('Valid 12-digit Aadhar_Number* required');
+
+    if (
+      Number.isNaN(row.totalApplicableFee) ||
+      Number.isNaN(row.registrationOrExtraFee) ||
+      Number.isNaN(row.feeWaiverDiscount) ||
+      Number.isNaN(row.previouslyPaidAmount) ||
+      Number.isNaN(row.pendingFeeAmount)
+    ) {
+      errors.push('Fee columns must contain valid numbers');
+    } else {
+      const expectedPending = Math.round(
+        (row.totalApplicableFee + row.registrationOrExtraFee - row.feeWaiverDiscount - row.previouslyPaidAmount) * 100,
+      ) / 100;
+      if (Math.abs(expectedPending - row.pendingFeeAmount) > 1) {
+        errors.push(`Pending fee mismatch (expected ${expectedPending}, got ${row.pendingFeeAmount})`);
+      }
+      if (expectedPending < 0) {
+        errors.push('Pending fee cannot be negative');
+      }
+    }
+
+    if (row.registrationNo) {
+      if (seenRegsInFile.has(row.registrationNo)) {
+        errors.push(`Duplicate Registration_No "${row.registrationNo}" within Excel file`);
+      }
+      seenRegsInFile.add(row.registrationNo);
+    }
+
+    if (row.email) {
+      if (seenEmailsInFile.has(row.email)) {
+        errors.push(`Duplicate Email_ID "${row.email}" within Excel file`);
+      }
+      seenEmailsInFile.add(row.email);
+    }
+
+    const existingReg = existingByReg.get(row.registrationNo);
+    const existingEmail = existingByEmail.get(row.email);
+    if (existingEmail && (!existingReg || existingEmail.id !== existingReg.id)) {
+      errors.push(`Email_ID "${row.email}" already belongs to another student`);
+    }
+
+    return {
+      row,
+      college,
+      course,
+      session,
+      isDuplicateInDb: Boolean(existingReg),
+      existingStudentId: existingReg?.id ?? null,
+      errors,
+      isValid: errors.length === 0,
+    };
+  });
+}
+
+// 1. Preview & Validate Excel without committing
+excelRouter.post('/preview', requireAdmin, uploadExcel.single('file'), async (req, res, next) => {
+  try {
+    if (!req.file) throw new AppError(400, 'Please attach an .xlsx file');
+    const scopedCollegeId = resolveScopedCollegeId(req);
+    const { rows } = await parseWorkbookRows(req.file.buffer);
+    const validated = await validateRows(rows, scopedCollegeId);
+
+    res.json({
+      fileName: req.file.originalname,
+      totalRows: validated.length,
+      validNewCount: validated.filter((v) => v.isValid && !v.isDuplicateInDb).length,
+      duplicateCount: validated.filter((v) => v.isValid && v.isDuplicateInDb).length,
+      errorCount: validated.filter((v) => !v.isValid).length,
+      rows: validated.map((v) => ({
+        rowNumber: v.row.rowNumber,
+        registrationNo: v.row.registrationNo,
+        studentName: v.row.studentName,
+        collegeName: v.row.collegeName,
+        courseName: v.row.courseName,
+        email: v.row.email,
+        pendingFeeAmount: v.row.pendingFeeAmount,
+        isDuplicateInDb: v.isDuplicateInDb,
+        isValid: v.isValid,
+        errors: v.errors,
+      })),
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// 2. Commit Bulk Excel Import
+excelRouter.post('/import', requireAdmin, uploadExcel.single('file'), async (req, res, next) => {
+  try {
+    if (!req.file) throw new AppError(400, 'Please attach an .xlsx file');
+    const { duplicateMode } = z
+      .object({ duplicateMode: z.nativeEnum(DuplicateMode).default(DuplicateMode.SKIP) })
+      .parse(req.body);
+
+    const scopedCollegeId = resolveScopedCollegeId(req);
+    const { rows } = await parseWorkbookRows(req.file.buffer);
+    const validated = await validateRows(rows, scopedCollegeId);
+
+    let successCount = 0;
+    let skippedCount = 0;
+    let failedCount = 0;
+    const reportRows: Array<{
+      rowNumber: number;
+      registrationNo: string;
+      studentName: string;
+      status: 'IMPORTED' | 'UPDATED' | 'SKIPPED_DUPLICATE' | 'FAILED';
+      message: string;
+    }> = [];
+    const generatedCredentials: Array<{ registrationNo: string; studentName: string; email: string; tempPassword: string }> = [];
+
+    for (const item of validated) {
+      if (!item.isValid || !item.college || !item.course || !item.session) {
+        failedCount++;
+        reportRows.push({
+          rowNumber: item.row.rowNumber,
+          registrationNo: item.row.registrationNo,
+          studentName: item.row.studentName,
+          status: 'FAILED',
+          message: item.errors.join('; '),
+        });
+        continue;
+      }
+
+      if (item.isDuplicateInDb && duplicateMode === DuplicateMode.SKIP) {
+        skippedCount++;
+        reportRows.push({
+          rowNumber: item.row.rowNumber,
+          registrationNo: item.row.registrationNo,
+          studentName: item.row.studentName,
+          status: 'SKIPPED_DUPLICATE',
+          message: 'Skipped: Registration_No already exists in database',
+        });
+        continue;
+      }
+
+      try {
+        if (item.isDuplicateInDb && item.existingStudentId && duplicateMode === DuplicateMode.UPDATE) {
+          await prisma.student.update({
+            where: { id: item.existingStudentId },
+            data: {
+              studyYear: item.row.studyYear,
+              studentName: item.row.studentName,
+              fatherName: item.row.fatherName,
+              motherName: item.row.motherName || null,
+              studentMobile: item.row.studentMobile,
+              guardianMobile: item.row.guardianMobile || null,
+              email: item.row.email,
+              abcApaarId: item.row.abcApaarId || null,
+              address: item.row.address || null,
+              accountStatus: item.row.portalLoginStatus,
+            },
+          });
+          successCount++;
+          reportRows.push({
+            rowNumber: item.row.rowNumber,
+            registrationNo: item.row.registrationNo,
+            studentName: item.row.studentName,
+            status: 'UPDATED',
+            message: 'Updated existing student profile & status',
+          });
+          continue;
+        }
+
+        const tempPass = crypto.randomBytes(4).toString('hex') + 'A1!';
+        const passwordHash = await bcrypt.hash(tempPass, 10);
+
+        await prisma.$transaction(async (tx) => {
+          const student = await tx.student.create({
+            data: {
+              collegeId: item.college!.id,
+              courseId: item.course!.id,
+              sessionId: item.session!.id,
+              studyYear: item.row.studyYear,
+              registrationNo: item.row.registrationNo,
+              email: item.row.email,
+              passwordHash,
+              mustChangePassword: true,
+              accountStatus: item.row.portalLoginStatus,
+              studentName: item.row.studentName,
+              fatherName: item.row.fatherName,
+              motherName: item.row.motherName || null,
+              dob: item.row.dob,
+              gender: item.row.gender,
+              category: item.row.category,
+              studentMobile: item.row.studentMobile,
+              guardianMobile: item.row.guardianMobile || null,
+              aadharNumber: item.row.aadharNumber,
+              abcApaarId: item.row.abcApaarId || null,
+              address: item.row.address || null,
+              createdByAdminId: req.admin!.id,
+            },
+          });
+
+          // Historical Opening Balance Ledger Entries (NOT PaymentTransaction)
+          if (item.row.totalApplicableFee > 0) {
+            await tx.feeLedgerEntry.create({
+              data: {
+                studentId: student.id,
+                collegeId: item.college!.id,
+                entryType: LedgerEntryType.BASE_FEE,
+                title: `${item.course!.name} (${item.session!.name}) — Imported Applicable Fee`,
+                amount: item.row.totalApplicableFee,
+                direction: LedgerDirection.DEBIT,
+                isStudentVisible: true,
+                isReceipted: true,
+                referenceNote: 'Imported via Excel',
+                createdByAdminId: req.admin!.id,
+              },
+            });
+          }
+
+          if (item.row.registrationOrExtraFee > 0) {
+            await tx.feeLedgerEntry.create({
+              data: {
+                studentId: student.id,
+                collegeId: item.college!.id,
+                entryType: LedgerEntryType.CUSTOM_FEE,
+                title: 'Registration / Extra Fee (Imported)',
+                amount: item.row.registrationOrExtraFee,
+                direction: LedgerDirection.DEBIT,
+                isStudentVisible: true,
+                isReceipted: true,
+                referenceNote: 'Imported via Excel',
+                createdByAdminId: req.admin!.id,
+              },
+            });
+          }
+
+          if (item.row.feeWaiverDiscount > 0) {
+            await tx.feeLedgerEntry.create({
+              data: {
+                studentId: student.id,
+                collegeId: item.college!.id,
+                entryType: LedgerEntryType.REFERRAL_WAIVER,
+                title: 'Historical Fee Waiver / Concession (Imported)',
+                amount: item.row.feeWaiverDiscount,
+                direction: LedgerDirection.CREDIT,
+                isStudentVisible: true,
+                isReceipted: true,
+                referenceNote: item.row.lastPaymentReference || 'Imported Waiver',
+                createdByAdminId: req.admin!.id,
+              },
+            });
+          }
+
+          if (item.row.previouslyPaidAmount > 0) {
+            await tx.feeLedgerEntry.create({
+              data: {
+                studentId: student.id,
+                collegeId: item.college!.id,
+                entryType: LedgerEntryType.OPENING_PAID,
+                title: 'Historical Paid Fee (Opening Record)',
+                amount: item.row.previouslyPaidAmount,
+                direction: LedgerDirection.CREDIT,
+                isStudentVisible: true,
+                isReceipted: true,
+                referenceNote: item.row.lastPaymentReference || 'Historical Import',
+                createdByAdminId: req.admin!.id,
+              },
+            });
+          }
+
+          // Auto-approve documents if Docs_Already_Verified = Yes
+          if (item.row.docsAlreadyVerified) {
+            const rules = await tx.courseDocumentRule.findMany({
+              where: { collegeId: item.college!.id, courseId: item.course!.id, isEnabled: true },
+            });
+            for (const rule of rules) {
+              await tx.studentDocument.create({
+                data: {
+                  studentId: student.id,
+                  documentTypeId: rule.documentTypeId,
+                  status: DocumentStatus.APPROVED,
+                  adminRemarks: 'Verified physically (Legacy Excel Import)',
+                  reviewedByAdminId: req.admin!.id,
+                  reviewedAt: new Date(),
+                },
+              });
+            }
+          }
+
+          // Link referral relationship if Referred_By_Reg_No exists
+          if (item.row.referredByRegNo && item.row.referredByRegNo !== item.row.registrationNo) {
+            const referrer = await tx.student.findUnique({ where: { registrationNo: item.row.referredByRegNo } });
+            if (referrer) {
+              await tx.referral.create({
+                data: {
+                  referrerStudentId: referrer.id,
+                  referredStudentId: student.id,
+                  waiverAmount: 0,
+                  status: ReferralStatus.APPROVED,
+                  remarks: 'Imported referral history link',
+                  reviewedByAdminId: req.admin!.id,
+                  reviewedAt: new Date(),
+                },
+              });
+            }
+          }
+        });
+
+        successCount++;
+        generatedCredentials.push({
+          registrationNo: item.row.registrationNo,
+          studentName: item.row.studentName,
+          email: item.row.email,
+          tempPassword: tempPass,
+        });
+        reportRows.push({
+          rowNumber: item.row.rowNumber,
+          registrationNo: item.row.registrationNo,
+          studentName: item.row.studentName,
+          status: 'IMPORTED',
+          message: 'Imported successfully',
+        });
+      } catch (err) {
+        failedCount++;
+        reportRows.push({
+          rowNumber: item.row.rowNumber,
+          registrationNo: item.row.registrationNo,
+          studentName: item.row.studentName,
+          status: 'FAILED',
+          message: err instanceof Error ? err.message : 'Database write error',
+        });
+      }
+    }
+
+    const batch = await prisma.excelImportBatch.create({
+      data: {
+        uploadedByAdminId: req.admin!.id,
+        fileName: req.file.originalname,
+        duplicateMode,
+        totalRows: validated.length,
+        successCount,
+        skippedCount,
+        failedCount,
+        reportJson: reportRows as any,
+      },
+    });
+
+    res.status(201).json({
+      batch: {
+        id: batch.id,
+        fileName: batch.fileName,
+        duplicateMode: batch.duplicateMode,
+        totalRows: batch.totalRows,
+        successCount,
+        skippedCount,
+        failedCount,
+        createdAt: batch.createdAt,
+      },
+      reportRows,
+      generatedCredentials,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+excelRouter.get('/batches', requireAdmin, async (_req, res, next) => {
+  try {
+    const batches = await prisma.excelImportBatch.findMany({
+      orderBy: { createdAt: 'desc' },
+      take: 30,
+      include: { uploadedByAdmin: { select: { name: true, email: true } } },
+    });
+    res.json({ batches });
+  } catch (err) {
+    next(err);
+  }
+});
+
+excelRouter.get('/batches/:id/report.xlsx', requireAdmin, async (req, res, next) => {
+  try {
+    const batch = await prisma.excelImportBatch.findUnique({ where: { id: String(req.params.id) } });
+    if (!batch) throw new AppError(404, 'Import batch not found');
+
+    const wb = new ExcelJS.Workbook();
+    const ws = wb.addWorksheet('Import_Report');
+    ws.columns = [
+      { header: 'Excel Row', key: 'rowNumber', width: 12 },
+      { header: 'Registration_No', key: 'registrationNo', width: 22 },
+      { header: 'Student_Name', key: 'studentName', width: 26 },
+      { header: 'Status', key: 'status', width: 20 },
+      { header: 'Details / Error Reason', key: 'message', width: 55 },
+    ];
+    const rows = (batch.reportJson as Array<Record<string, unknown>>) || [];
+    for (const r of rows) ws.addRow(r);
+
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', `attachment; filename="import-report-${batch.id}.xlsx"`);
+    await wb.xlsx.write(res);
+    res.end();
+  } catch (err) {
+    next(err);
+  }
+});

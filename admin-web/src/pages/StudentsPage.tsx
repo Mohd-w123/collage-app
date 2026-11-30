@@ -1,0 +1,439 @@
+import React, { useEffect, useState } from 'react';
+import { useLocation } from 'react-router-dom';
+import { Search, UserPlus, Eye, KeyRound } from 'lucide-react';
+import { api } from '../lib/api';
+import { useAuth } from '../context/AuthContext';
+
+interface StudentRow {
+  id: string;
+  registrationNo: string;
+  studentName: string;
+  email: string;
+  studentMobile: string;
+  studyYear: number;
+  accountStatus: 'ACTIVE' | 'INACTIVE';
+  pendingFee: number;
+  docStats: { approved: number; pending: number; rejected: number };
+  college: { id: string; code: string; name: string };
+  course: { id: string; name: string; admissionType: string };
+  session: { id: string; name: string };
+}
+
+interface College {
+  id: string;
+  code: string;
+  name: string;
+}
+
+interface Course {
+  id: string;
+  collegeId: string;
+  name: string;
+  admissionType: string;
+}
+
+interface Session {
+  id: string;
+  name: string;
+}
+
+export function StudentsPage() {
+  const { selectedCollegeId } = useAuth();
+  const location = useLocation();
+  const prefill = (location.state as { prefill?: Record<string, string> } | null)?.prefill;
+
+  const [students, setStudents] = useState<StudentRow[]>([]);
+  const [colleges, setColleges] = useState<College[]>([]);
+  const [courses, setCourses] = useState<Course[]>([]);
+  const [sessions, setSessions] = useState<Session[]>([]);
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState('ALL');
+  const [showAddModal, setShowAddModal] = useState(Boolean(prefill));
+  const [selectedStudentId, setSelectedStudentId] = useState<string | null>(null);
+  const [detailData, setDetailData] = useState<any>(null);
+  const [banner, setBanner] = useState('');
+  const [error, setError] = useState('');
+
+  const [form, setForm] = useState({
+    collegeId: prefill?.collegeId || '',
+    courseId: prefill?.courseId || '',
+    sessionId: prefill?.sessionId || '',
+    studyYear: '1',
+    registrationNo: '',
+    studentName: prefill?.studentName || '',
+    fatherName: '',
+    motherName: '',
+    dob: '',
+    gender: 'Male',
+    category: 'GEN',
+    studentMobile: prefill?.mobile || '',
+    guardianMobile: '',
+    email: prefill?.email || '',
+    aadharNumber: '',
+    abcApaarId: '',
+    address: '',
+    customFeeOverride: '',
+    enquiryId: prefill?.enquiryId || '',
+    referrerStudentId: '',
+    waiverAmount: '',
+    autoApproveReferral: true,
+    sendSetPasswordEmail: true,
+  });
+
+  async function loadStudents() {
+    const params = new URLSearchParams();
+    if (selectedCollegeId && selectedCollegeId !== 'ALL') params.set('collegeId', selectedCollegeId);
+    if (statusFilter !== 'ALL') params.set('accountStatus', statusFilter);
+    if (search.trim()) params.set('search', search.trim());
+    const res = await api.get<{ students: StudentRow[] }>(`/admin/students?${params.toString()}`);
+    setStudents(res.students);
+  }
+
+  useEffect(() => {
+    Promise.all([
+      api.get<{ colleges: College[] }>('/admin/masters/colleges'),
+      api.get<{ courses: Course[] }>('/admin/masters/courses'),
+      api.get<{ sessions: Session[] }>('/admin/masters/sessions'),
+    ]).then(([c, cr, s]) => {
+      setColleges(c.colleges);
+      setCourses(cr.courses);
+      setSessions(s.sessions);
+      setForm((prev) => ({
+        ...prev,
+        collegeId: prev.collegeId || (selectedCollegeId !== 'ALL' ? selectedCollegeId : c.colleges[0]?.id || ''),
+        sessionId: prev.sessionId || s.sessions[0]?.id || '',
+      }));
+    });
+  }, []);
+
+  useEffect(() => {
+    loadStudents().catch((e) => setError(e.message));
+  }, [selectedCollegeId, statusFilter, search]);
+
+  async function handleCreateStudent(e: React.FormEvent) {
+    e.preventDefault();
+    setError('');
+    setBanner('');
+    try {
+      const payload: Record<string, unknown> = {
+        collegeId: form.collegeId,
+        courseId: form.courseId,
+        sessionId: form.sessionId,
+        studyYear: Number(form.studyYear),
+        ...(form.registrationNo.trim() ? { registrationNo: form.registrationNo.trim() } : {}),
+        studentName: form.studentName,
+        fatherName: form.fatherName,
+        motherName: form.motherName || undefined,
+        dob: form.dob,
+        gender: form.gender,
+        category: form.category,
+        studentMobile: form.studentMobile,
+        guardianMobile: form.guardianMobile || undefined,
+        email: form.email,
+        aadharNumber: form.aadharNumber,
+        abcApaarId: form.abcApaarId || undefined,
+        address: form.address || undefined,
+        ...(form.customFeeOverride ? { customFeeOverride: Number(form.customFeeOverride) } : {}),
+        ...(form.enquiryId ? { enquiryId: form.enquiryId } : {}),
+        sendSetPasswordEmail: form.sendSetPasswordEmail,
+      };
+      if (form.referrerStudentId && form.waiverAmount) {
+        payload.referral = {
+          referrerStudentId: form.referrerStudentId,
+          waiverAmount: Number(form.waiverAmount),
+          autoApprove: form.autoApproveReferral,
+        };
+      }
+      const res = await api.post<{ initialCredentials: { userId: string; temporaryPassword: string; email: string } }>(
+        '/admin/students',
+        payload,
+      );
+      setBanner(
+        `Student admitted! User ID: ${res.initialCredentials.userId} | Temp Password: ${res.initialCredentials.temporaryPassword} (Set-password link sent to ${res.initialCredentials.email})`,
+      );
+      setShowAddModal(false);
+      await loadStudents();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to admit student');
+    }
+  }
+
+  async function toggleStatus(s: StudentRow) {
+    const next = s.accountStatus === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE';
+    await api.patch(`/admin/students/${s.id}/status`, { accountStatus: next });
+    await loadStudents();
+  }
+
+  async function triggerResetEmail(s: StudentRow) {
+    const res = await api.post<{ message: string }>(`/admin/students/${s.id}/reset-password`, { mode: 'EMAIL_LINK' });
+    setBanner(res.message);
+  }
+
+  async function openDetails(id: string) {
+    setSelectedStudentId(id);
+    const res = await api.get(`/admin/students/${id}`);
+    setDetailData(res);
+  }
+
+  const filteredCourses = courses.filter((c) => c.collegeId === form.collegeId);
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-bold text-slate-900">Students Directory &amp; Manual Admission</h1>
+          <p className="text-xs text-slate-500">Admin-controlled student registration, login activation, and referral linking</p>
+        </div>
+        <button
+          onClick={() => setShowAddModal(!showAddModal)}
+          className="flex items-center gap-2 px-4 py-2 rounded-xl brand-grad text-white text-xs font-semibold shadow-sm"
+        >
+          <UserPlus className="w-4 h-4" />
+          {showAddModal ? 'Close Admission Form' : 'New Manual Admission'}
+        </button>
+      </div>
+
+      {banner && <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-medium">{banner}</div>}
+      {error && <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium">{error}</div>}
+
+      {showAddModal && (
+        <form onSubmit={handleCreateStudent} className="bg-white border border-indigo-200 rounded-2xl p-5 shadow-sm space-y-4">
+          <h2 className="text-sm font-bold text-indigo-900">Manual Student Admission Form</h2>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+            <div>
+              <label className="font-semibold text-slate-600">College*</label>
+              <select
+                required
+                value={form.collegeId}
+                onChange={(e) => setForm({ ...form, collegeId: e.target.value, courseId: '' })}
+                className="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300"
+              >
+                <option value="">Select College</option>
+                {colleges.map((c) => (
+                  <option key={c.id} value={c.id}>{c.name}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="font-semibold text-slate-600">Course / Trade*</label>
+              <select
+                required
+                value={form.courseId}
+                onChange={(e) => setForm({ ...form, courseId: e.target.value })}
+                className="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300"
+              >
+                <option value="">Select Course</option>
+                {filteredCourses.map((c) => (
+                  <option key={c.id} value={c.id}>{c.name} ({c.admissionType})</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="font-semibold text-slate-600">Session* &amp; Year</label>
+              <div className="mt-1 flex gap-2">
+                <select
+                  required
+                  value={form.sessionId}
+                  onChange={(e) => setForm({ ...form, sessionId: e.target.value })}
+                  className="flex-1 px-2.5 py-2 rounded-xl border border-slate-300"
+                >
+                  {sessions.map((s) => (
+                    <option key={s.id} value={s.id}>{s.name}</option>
+                  ))}
+                </select>
+                <input
+                  type="number"
+                  min={1}
+                  max={4}
+                  value={form.studyYear}
+                  onChange={(e) => setForm({ ...form, studyYear: e.target.value })}
+                  className="w-16 px-2.5 py-2 rounded-xl border border-slate-300"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="font-semibold text-slate-600">Student Full Name*</label>
+              <input required value={form.studentName} onChange={(e) => setForm({ ...form, studentName: e.target.value })} className="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300" />
+            </div>
+            <div>
+              <label className="font-semibold text-slate-600">Father Name*</label>
+              <input required value={form.fatherName} onChange={(e) => setForm({ ...form, fatherName: e.target.value })} className="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300" />
+            </div>
+            <div>
+              <label className="font-semibold text-slate-600">Unique Email* (Reset Link)</label>
+              <input required type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} className="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300" />
+            </div>
+
+            <div>
+              <label className="font-semibold text-slate-600">DOB (DD-MM-YYYY)*</label>
+              <input required placeholder="14-05-2007" value={form.dob} onChange={(e) => setForm({ ...form, dob: e.target.value })} className="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300" />
+            </div>
+            <div>
+              <label className="font-semibold text-slate-600">Student Mobile*</label>
+              <input required value={form.studentMobile} onChange={(e) => setForm({ ...form, studentMobile: e.target.value })} className="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300" />
+            </div>
+            <div>
+              <label className="font-semibold text-slate-600">Aadhar (12 Digits)*</label>
+              <input required minLength={12} maxLength={12} value={form.aadharNumber} onChange={(e) => setForm({ ...form, aadharNumber: e.target.value })} className="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300" />
+            </div>
+
+            <div>
+              <label className="font-semibold text-slate-600">Registration No (Auto if blank)</label>
+              <input value={form.registrationNo} onChange={(e) => setForm({ ...form, registrationNo: e.target.value })} placeholder="Auto-generated" className="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300" />
+            </div>
+            <div>
+              <label className="font-semibold text-slate-600">ABC / APAAR ID (If applicable)</label>
+              <input value={form.abcApaarId} onChange={(e) => setForm({ ...form, abcApaarId: e.target.value })} className="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300" />
+            </div>
+            <div>
+              <label className="font-semibold text-slate-600">Custom Fee Override (₹ Optional)</label>
+              <input type="number" value={form.customFeeOverride} onChange={(e) => setForm({ ...form, customFeeOverride: e.target.value })} placeholder="Use default structure" className="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300" />
+            </div>
+
+            <div>
+              <label className="font-semibold text-slate-600">Referred By (Existing Student)</label>
+              <select value={form.referrerStudentId} onChange={(e) => setForm({ ...form, referrerStudentId: e.target.value })} className="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300">
+                <option value="">None</option>
+                {students.map((s) => (
+                  <option key={s.id} value={s.id}>{s.registrationNo} — {s.studentName}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="font-semibold text-slate-600">Referrer Fee Waiver (₹)</label>
+              <input type="number" value={form.waiverAmount} onChange={(e) => setForm({ ...form, waiverAmount: e.target.value })} placeholder="Credits referring student" className="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300" />
+            </div>
+            <div className="flex items-end pb-2">
+              <label className="flex items-center gap-2 font-medium text-slate-700">
+                <input type="checkbox" checked={form.autoApproveReferral} onChange={(e) => setForm({ ...form, autoApproveReferral: e.target.checked })} />
+                Auto-approve referral waiver now
+              </label>
+            </div>
+          </div>
+
+          <div className="flex justify-end gap-2">
+            <button type="submit" className="px-5 py-2 rounded-xl brand-grad text-white text-xs font-semibold">
+              Admit Student &amp; Generate Account
+            </button>
+          </div>
+        </form>
+      )}
+
+      {/* Search & Filter */}
+      <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-3">
+        <div className="flex flex-wrap gap-2 text-xs">
+          <div className="relative flex-1 min-w-[220px]">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+            <input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search Registration No, Name, Email, Mobile..."
+              className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-300"
+            />
+          </div>
+          <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="px-3 py-2 rounded-xl border border-slate-300">
+            <option value="ALL">All Statuses</option>
+            <option value="ACTIVE">Active Only</option>
+            <option value="INACTIVE">Inactive Only</option>
+          </select>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="w-full text-xs text-left">
+            <thead>
+              <tr className="border-b border-slate-200 text-slate-500">
+                <th className="py-2.5 pr-3">Student &amp; Reg No</th>
+                <th className="py-2.5 px-3">Institute &amp; Course</th>
+                <th className="py-2.5 px-3">Pending Fee</th>
+                <th className="py-2.5 px-3">Docs Status</th>
+                <th className="py-2.5 pl-3">Account Controls</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {students.map((s) => (
+                <tr key={s.id} className="hover:bg-slate-50">
+                  <td className="py-3 pr-3">
+                    <div className="font-semibold text-slate-900">{s.studentName}</div>
+                    <div className="font-mono text-slate-500">{s.registrationNo} · {s.email}</div>
+                  </td>
+                  <td className="py-3 px-3">
+                    <div className="font-medium text-slate-800">{s.college.code} · {s.course.name}</div>
+                    <div className="text-slate-500">{s.session.name} · Year {s.studyYear}</div>
+                  </td>
+                  <td className="py-3 px-3 font-bold text-slate-900">₹{s.pendingFee.toLocaleString('en-IN')}</td>
+                  <td className="py-3 px-3">
+                    <span className="text-emerald-600 font-medium">{s.docStats.approved} App</span> ·{' '}
+                    <span className="text-amber-600 font-medium">{s.docStats.pending} Pen</span> ·{' '}
+                    <span className="text-rose-600 font-medium">{s.docStats.rejected} Rej</span>
+                  </td>
+                  <td className="py-3 pl-3 space-x-1.5 whitespace-nowrap">
+                    <button onClick={() => openDetails(s.id)} className="px-2.5 py-1 rounded-lg border border-slate-200 hover:bg-slate-100 inline-flex items-center gap-1">
+                      <Eye className="w-3.5 h-3.5" /> View
+                    </button>
+                    <button
+                      onClick={() => toggleStatus(s)}
+                      className={`px-2.5 py-1 rounded-lg border font-medium ${
+                        s.accountStatus === 'ACTIVE'
+                          ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                          : 'border-rose-200 bg-rose-50 text-rose-700'
+                      }`}
+                    >
+                      {s.accountStatus}
+                    </button>
+                    <button onClick={() => triggerResetEmail(s)} className="px-2.5 py-1 rounded-lg border border-slate-200 hover:bg-slate-100 inline-flex items-center gap-1">
+                      <KeyRound className="w-3.5 h-3.5" /> Reset Link
+                    </button>
+                  </td>
+                </tr>
+              ))}
+              {students.length === 0 && (
+                <tr><td colSpan={5} className="py-6 text-center text-slate-500">No students found. Admit a student or run Bulk Excel Import.</td></tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* Student Detail Modal */}
+      {selectedStudentId && detailData && (
+        <div className="fixed inset-0 bg-slate-900/50 flex items-center justify-center p-4 z-50">
+          <div className="bg-white rounded-2xl max-w-2xl w-full max-h-[85vh] overflow-y-auto p-5 space-y-4">
+            <div className="flex justify-between items-start">
+              <div>
+                <h3 className="text-base font-bold">{detailData.student.studentName}</h3>
+                <p className="text-xs text-slate-500 font-mono">{detailData.student.registrationNo} · {detailData.student.college.name}</p>
+              </div>
+              <button onClick={() => setSelectedStudentId(null)} className="text-xs px-2.5 py-1 rounded-lg bg-slate-100">Close</button>
+            </div>
+            <div className="grid grid-cols-3 gap-3 text-xs">
+              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                <div className="text-slate-500">Total Charges</div>
+                <div className="text-base font-bold">₹{detailData.feeSummary.totalCharges.toLocaleString('en-IN')}</div>
+              </div>
+              <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200">
+                <div className="text-emerald-700">Paid + Waivers</div>
+                <div className="text-base font-bold text-emerald-800">₹{detailData.feeSummary.totalCredits.toLocaleString('en-IN')}</div>
+              </div>
+              <div className="p-3 rounded-xl bg-amber-50 border border-amber-200">
+                <div className="text-amber-700">Pending Balance</div>
+                <div className="text-base font-bold text-amber-800">₹{detailData.feeSummary.pendingFee.toLocaleString('en-IN')}</div>
+              </div>
+            </div>
+            <div className="space-y-1.5 text-xs">
+              <div className="font-bold text-slate-700">Fee Ledger Entries (Including Admin-Only Non-Receipted)</div>
+              {detailData.feeSummary.entries.map((e: any) => (
+                <div key={e.id} className="flex justify-between p-2 rounded-lg bg-slate-50 border border-slate-100">
+                  <span>
+                    {e.title} {!e.isStudentVisible && <span className="ml-1 px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 text-[10px]">Admin-Only</span>}
+                  </span>
+                  <span className="font-semibold">{e.direction === 'CREDIT' ? '− ' : ''}₹{e.amount.toLocaleString('en-IN')}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

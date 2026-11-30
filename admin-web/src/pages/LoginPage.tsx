@@ -1,0 +1,88 @@
+import React, { useState } from 'react';
+import { Lock, Mail, GraduationCap } from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
+
+export function LoginPage() {
+  const { login } = useAuth();
+  const [email, setEmail] = useState('admin@newindiancolleges.edu.in');
+  const [password, setPassword] = useState('');
+  const [error, setError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setError('');
+    setSubmitting(true);
+    try {
+      await login(email, password);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Login failed');
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <div className="min-h-screen bg-slate-100 flex items-center justify-center p-4">
+      <div className="w-full max-w-md bg-white rounded-2xl shadow-xl border border-slate-200 overflow-hidden">
+        <div className="brand-grad p-6 text-white text-center space-y-2">
+          <div className="w-12 h-12 mx-auto rounded-xl bg-white/15 flex items-center justify-center">
+            <GraduationCap className="w-7 h-7" />
+          </div>
+          <h1 className="text-xl font-bold">New Indian Group of Colleges</h1>
+          <p className="text-xs text-indigo-100">Admin Control Panel · 6 Institutes Management</p>
+        </div>
+
+        <form onSubmit={handleSubmit} className="p-6 space-y-4">
+          {error && (
+            <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium">
+              {error}
+            </div>
+          )}
+
+          <div className="space-y-1.5">
+            <label className="text-xs font-semibold text-slate-700">Admin Email</label>
+            <div className="relative">
+              <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
+              <input
+                type="email"
+                required
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                className="w-full pl-9 pr-3 py-2.5 text-sm rounded-xl border border-slate-300 focus:outline-none focus:border-indigo-600"
+                placeholder="admin@newindiancolleges.edu.in"
+              />
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <label className="text-xs font-semibold text-slate-700">Password</label>
+            <div className="relative">
+              <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
+              <input
+                type="password"
+                required
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                className="w-full pl-9 pr-3 py-2.5 text-sm rounded-xl border border-slate-300 focus:outline-none focus:border-indigo-600"
+                placeholder="Enter password"
+              />
+            </div>
+          </div>
+
+          <button
+            type="submit"
+            disabled={submitting}
+            className="w-full py-2.5 rounded-xl brand-grad text-white text-sm font-semibold shadow-sm hover:opacity-95 disabled:opacity-60"
+          >
+            {submitting ? 'Signing in...' : 'Sign In to Admin Panel'}
+          </button>
+
+          <p className="text-xs text-slate-500 text-center">
+            Super Admin &amp; College Staff access only. Students use the Mobile App.
+          </p>
+        </form>
+      </div>
+    </div>
+  );
+}

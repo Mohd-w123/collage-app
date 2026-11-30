@@ -1,0 +1,16 @@
+{
+  "expo": {
+    "name": "New Indian Campus",
+    "slug": "new-indian-campus",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "scheme": "newindiancampus",
+    "userInterfaceStyle": "light",
+    "android": {
+      "package": "in.edu.newindiancolleges.student"
+    },
+    "ios": {
+      "bundleIdentifier": "in.edu.newindiancolleges.student"
+    }
+  }
+}

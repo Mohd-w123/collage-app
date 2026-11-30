@@ -1,0 +1,411 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum AdminRole {
+  SUPER_ADMIN
+  COLLEGE_STAFF
+}
+
+enum AdmissionType {
+  REGULAR_1ST_YEAR
+  DIRECT_2ND_YEAR
+  WP
+}
+
+enum AccountStatus {
+  ACTIVE
+  INACTIVE
+}
+
+enum EnquiryStatus {
+  NEW
+  FOLLOW_UP
+  CONVERTED
+  CLOSED
+}
+
+enum LedgerEntryType {
+  BASE_FEE
+  CUSTOM_FEE
+  OPENING_PAID
+  REFERRAL_WAIVER
+  LIVE_PAYMENT
+  OFFLINE_PAYMENT
+  NON_RECEIPTED_INTERNAL
+}
+
+enum LedgerDirection {
+  DEBIT
+  CREDIT
+}
+
+enum ReferralStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum PaymentStatus {
+  CREATED
+  SUCCESS
+  FAILED
+}
+
+enum PaymentMode {
+  UPI_GATEWAY
+  OFFLINE_CASH
+  OFFLINE_BANK
+}
+
+enum DocumentStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum DuplicateMode {
+  SKIP
+  UPDATE
+}
+
+model College {
+  id                     String   @id @default(cuid())
+  code                   String   @unique
+  name                   String   @unique
+  city                   String
+  receiptPrefix          String   @unique
+  iciciMerchantId        String?
+  iciciBankAccountLabel  String?
+  iciciConfigJson        Json?
+  isActive               Boolean  @default(true)
+  createdAt              DateTime @default(now())
+  updatedAt              DateTime @updatedAt
+
+  admins           AdminUser[]
+  courses          Course[]
+  feeStructures    FeeStructure[]
+  enquiries        Enquiry[]
+  students         Student[]
+  ledgerEntries    FeeLedgerEntry[]
+  payments         PaymentTransaction[]
+  receipts         Receipt[]
+  receiptCounters  ReceiptCounter[]
+  documentRules    CourseDocumentRule[]
+}
+
+model AdminUser {
+  id           String    @id @default(cuid())
+  name         String
+  email        String    @unique
+  passwordHash String
+  role         AdminRole @default(COLLEGE_STAFF)
+  collegeId    String?
+  college      College?  @relation(fields: [collegeId], references: [id])
+  isActive     Boolean   @default(true)
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  createdStudents   Student[]          @relation("StudentCreator")
+  reviewedDocs      StudentDocument[]  @relation("DocReviewer")
+  reviewedReferrals Referral[]         @relation("ReferralReviewer")
+  ledgerEntries     FeeLedgerEntry[]   @relation("LedgerCreator")
+  importBatches     ExcelImportBatch[]
+}
+
+model AcademicSession {
+  id        String   @id @default(cuid())
+  name      String   @unique
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+
+  feeStructures FeeStructure[]
+  enquiries     Enquiry[]
+  students      Student[]
+}
+
+model Course {
+  id            String        @id @default(cuid())
+  collegeId     String
+  college       College       @relation(fields: [collegeId], references: [id])
+  name          String
+  code          String
+  admissionType AdmissionType @default(REGULAR_1ST_YEAR)
+  durationYears Int
+  isActive      Boolean       @default(true)
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  feeStructures FeeStructure[]
+  enquiries     Enquiry[]
+  students      Student[]
+  documentRules CourseDocumentRule[]
+
+  @@unique([collegeId, name, admissionType])
+}
+
+model FeeStructure {
+  id        String          @id @default(cuid())
+  collegeId String
+  college   College         @relation(fields: [collegeId], references: [id])
+  courseId  String
+  course    Course          @relation(fields: [courseId], references: [id])
+  sessionId String
+  session   AcademicSession @relation(fields: [sessionId], references: [id])
+  isActive  Boolean         @default(true)
+  createdAt DateTime        @default(now())
+  updatedAt DateTime        @updatedAt
+
+  feeHeads FeeHead[]
+
+  @@unique([collegeId, courseId, sessionId])
+}
+
+model FeeHead {
+  id                   String       @id @default(cuid())
+  feeStructureId       String
+  feeStructure         FeeStructure @relation(fields: [feeStructureId], references: [id], onDelete: Cascade)
+  name                 String
+  amount               Decimal      @db.Decimal(12, 2)
+  isReceipted          Boolean      @default(true)
+  isStudentVisible     Boolean      @default(true)
+  isDefaultOnAdmission Boolean      @default(true)
+  createdAt            DateTime     @default(now())
+  updatedAt            DateTime     @updatedAt
+}
+
+model Enquiry {
+  id                 String          @id @default(cuid())
+  collegeId          String
+  college            College         @relation(fields: [collegeId], references: [id])
+  courseId           String
+  course             Course          @relation(fields: [courseId], references: [id])
+  sessionId          String?
+  session            AcademicSession? @relation(fields: [sessionId], references: [id])
+  studentName        String
+  mobile             String
+  email              String?
+  source             String?
+  status             EnquiryStatus   @default(NEW)
+  notes              String?
+  convertedStudentId String?         @unique
+  createdAt          DateTime        @default(now())
+  updatedAt          DateTime        @updatedAt
+}
+
+model Student {
+  id                   String          @id @default(cuid())
+  collegeId            String
+  college              College         @relation(fields: [collegeId], references: [id])
+  courseId             String
+  course               Course          @relation(fields: [courseId], references: [id])
+  sessionId            String
+  session              AcademicSession @relation(fields: [sessionId], references: [id])
+  studyYear            Int             @default(1)
+  registrationNo       String          @unique
+  email                String          @unique
+  passwordHash         String
+  mustChangePassword   Boolean         @default(false)
+  resetTokenHash       String?
+  resetTokenExpiresAt  DateTime?
+  accountStatus        AccountStatus   @default(ACTIVE)
+  studentName          String
+  fatherName           String
+  motherName           String?
+  dob                  String
+  gender               String
+  category             String
+  studentMobile        String
+  guardianMobile       String?
+  aadharNumber         String
+  abcApaarId           String?
+  address              String?
+  customFeeOverride    Decimal?        @db.Decimal(12, 2)
+  createdByAdminId     String?
+  createdByAdmin       AdminUser?      @relation("StudentCreator", fields: [createdByAdminId], references: [id])
+  createdAt            DateTime        @default(now())
+  updatedAt            DateTime        @updatedAt
+
+  ledgerEntries    FeeLedgerEntry[]
+  payments         PaymentTransaction[]
+  receipts         Receipt[]
+  documents        StudentDocument[]
+  referralsGiven   Referral[]           @relation("ReferrerStudent")
+  referralReceived Referral?            @relation("ReferredStudent")
+
+  @@index([collegeId, courseId, sessionId])
+}
+
+model FeeLedgerEntry {
+  id               String          @id @default(cuid())
+  studentId        String
+  student          Student         @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  collegeId        String
+  college          College         @relation(fields: [collegeId], references: [id])
+  entryType        LedgerEntryType
+  title            String
+  amount           Decimal         @db.Decimal(12, 2)
+  direction        LedgerDirection
+  isStudentVisible Boolean         @default(true)
+  isReceipted      Boolean         @default(true)
+  referenceNote    String?
+  createdByAdminId String?
+  createdByAdmin   AdminUser?      @relation("LedgerCreator", fields: [createdByAdminId], references: [id])
+  createdAt        DateTime        @default(now())
+
+  referral    Referral?
+  payment     PaymentTransaction?
+  receipt     Receipt?
+
+  @@index([studentId, isStudentVisible])
+  @@index([collegeId, entryType])
+}
+
+model Referral {
+  id                String         @id @default(cuid())
+  referrerStudentId String
+  referrerStudent   Student        @relation("ReferrerStudent", fields: [referrerStudentId], references: [id])
+  referredStudentId String         @unique
+  referredStudent   Student        @relation("ReferredStudent", fields: [referredStudentId], references: [id])
+  waiverAmount      Decimal        @db.Decimal(12, 2)
+  status            ReferralStatus @default(PENDING)
+  remarks           String?
+  ledgerEntryId     String?        @unique
+  ledgerEntry       FeeLedgerEntry? @relation(fields: [ledgerEntryId], references: [id])
+  reviewedByAdminId String?
+  reviewedByAdmin   AdminUser?     @relation("ReferralReviewer", fields: [reviewedByAdminId], references: [id])
+  reviewedAt        DateTime?
+  createdAt         DateTime       @default(now())
+  updatedAt         DateTime       @updatedAt
+}
+
+model PaymentTransaction {
+  id                String          @id @default(cuid())
+  studentId         String
+  student           Student         @relation(fields: [studentId], references: [id])
+  collegeId         String
+  college           College         @relation(fields: [collegeId], references: [id])
+  amount            Decimal         @db.Decimal(12, 2)
+  gatewayProvider   String          @default("MOCK")
+  gatewayOrderId    String          @unique
+  gatewayPaymentId  String?         @unique
+  status            PaymentStatus   @default(CREATED)
+  rawWebhookPayload Json?
+  ledgerEntryId     String?         @unique
+  ledgerEntry       FeeLedgerEntry? @relation(fields: [ledgerEntryId], references: [id])
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
+
+  receipt Receipt?
+}
+
+model ReceiptCounter {
+  id         String  @id @default(cuid())
+  collegeId  String
+  college    College @relation(fields: [collegeId], references: [id])
+  fiscalYear Int
+  lastSeq    Int     @default(0)
+
+  @@unique([collegeId, fiscalYear])
+}
+
+model Receipt {
+  id                   String              @id @default(cuid())
+  receiptNo            String              @unique
+  collegeId            String
+  college              College             @relation(fields: [collegeId], references: [id])
+  studentId            String
+  student              Student             @relation(fields: [studentId], references: [id])
+  paymentTransactionId String?             @unique
+  paymentTransaction   PaymentTransaction? @relation(fields: [paymentTransactionId], references: [id])
+  ledgerEntryId        String?             @unique
+  ledgerEntry          FeeLedgerEntry?     @relation(fields: [ledgerEntryId], references: [id])
+  amount               Decimal             @db.Decimal(12, 2)
+  paymentMode          PaymentMode
+  issuedAt             DateTime            @default(now())
+  pdfFileKey           String?
+}
+
+model DocumentType {
+  id          String   @id @default(cuid())
+  code        String   @unique
+  name        String   @unique
+  description String?
+  createdAt   DateTime @default(now())
+
+  courseRules      CourseDocumentRule[]
+  studentDocuments StudentDocument[]
+}
+
+model CourseDocumentRule {
+  id             String       @id @default(cuid())
+  collegeId      String
+  college        College      @relation(fields: [collegeId], references: [id])
+  courseId       String
+  course         Course       @relation(fields: [courseId], references: [id])
+  documentTypeId String
+  documentType   DocumentType @relation(fields: [documentTypeId], references: [id])
+  isMandatory    Boolean      @default(true)
+  isEnabled      Boolean      @default(true)
+
+  @@unique([collegeId, courseId, documentTypeId])
+}
+
+model StudentDocument {
+  id                String         @id @default(cuid())
+  studentId         String
+  student           Student        @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  documentTypeId    String
+  documentType      DocumentType   @relation(fields: [documentTypeId], references: [id])
+  fileKey           String?
+  originalName      String?
+  mimeType          String?
+  fileSizeBytes     Int?
+  status            DocumentStatus @default(PENDING)
+  adminRemarks      String?
+  reviewedByAdminId String?
+  reviewedByAdmin   AdminUser?     @relation("DocReviewer", fields: [reviewedByAdminId], references: [id])
+  reviewedAt        DateTime?
+  uploadedAt        DateTime       @default(now())
+  updatedAt         DateTime       @updatedAt
+
+  @@unique([studentId, documentTypeId])
+}
+
+model ExcelImportBatch {
+  id                String        @id @default(cuid())
+  uploadedByAdminId String
+  uploadedByAdmin   AdminUser     @relation(fields: [uploadedByAdminId], references: [id])
+  fileName          String
+  duplicateMode     DuplicateMode @default(SKIP)
+  totalRows         Int
+  successCount      Int
+  skippedCount      Int
+  failedCount       Int
+  reportJson        Json
+  createdAt         DateTime      @default(now())
+}
+
+model SystemSetting {
+  id        String   @id @default(cuid())
+  key       String   @unique
+  valueJson Json
+  updatedAt DateTime @updatedAt
+}
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  actorType  String
+  actorId    String
+  collegeId  String?
+  action     String
+  entityType String
+  entityId   String?
+  metadata   Json?
+  createdAt  DateTime @default(now())
+}

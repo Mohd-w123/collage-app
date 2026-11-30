@@ -1,0 +1,306 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { Router } from 'express';
+import jwt from 'jsonwebtoken';
+import { z } from 'zod';
+import { AdminRole, LedgerDirection, LedgerEntryType, PaymentMode, PaymentStatus } from '@prisma/client';
+import { prisma } from '../../config/prisma.js';
+import { env } from '../../config/env.js';
+import { AppError } from '../../app.js';
+import { requireStudent } from '../../middleware/auth.js';
+import { getStudentFeeSummary } from '../fees/fee-ledger.service.js';
+import { getPaymentGatewayAdapter } from './gateway.adapter.js';
+import { generateReceiptPdf } from '../../utils/receipt-pdf.js';
+import { toNum } from '../../utils/decimal.js';
+
+export const studentPaymentsRouter = Router();
+export const paymentsWebhookRouter = Router();
+export const sharedReceiptsRouter = Router();
+
+async function finalizeSuccessfulPayment(params: {
+  gatewayOrderId: string;
+  gatewayPaymentId: string;
+  rawPayload: unknown;
+}) {
+  const txResult = await prisma.$transaction(async (tx) => {
+    const txn = await tx.paymentTransaction.findUnique({
+      where: { gatewayOrderId: params.gatewayOrderId },
+      include: {
+        student: { include: { college: true, course: true, session: true } },
+      },
+    });
+    if (!txn) throw new AppError(404, 'Payment order not found');
+
+    // Idempotency guard: if already SUCCESS, return existing receipt without double-crediting
+    if (txn.status === PaymentStatus.SUCCESS) {
+      const existingReceipt = await tx.receipt.findUnique({ where: { paymentTransactionId: txn.id } });
+      return { alreadyProcessed: true, txn, receipt: existingReceipt };
+    }
+
+    // Also guard duplicate gatewayPaymentId
+    const dupPay = await tx.paymentTransaction.findUnique({
+      where: { gatewayPaymentId: params.gatewayPaymentId },
+    });
+    if (dupPay && dupPay.id !== txn.id) {
+      throw new AppError(409, 'Duplicate gatewayPaymentId detected');
+    }
+
+    const ledgerEntry = await tx.feeLedgerEntry.create({
+      data: {
+        studentId: txn.studentId,
+        collegeId: txn.collegeId,
+        entryType: LedgerEntryType.LIVE_PAYMENT,
+        title: `Online UPI Payment (${txn.gatewayProvider})`,
+        amount: txn.amount,
+        direction: LedgerDirection.CREDIT,
+        isStudentVisible: true,
+        isReceipted: true,
+        referenceNote: params.gatewayPaymentId,
+      },
+    });
+
+    const updatedTxn = await tx.paymentTransaction.update({
+      where: { id: txn.id },
+      data: {
+        status: PaymentStatus.SUCCESS,
+        gatewayPaymentId: params.gatewayPaymentId,
+        rawWebhookPayload: params.rawPayload as any,
+        ledgerEntryId: ledgerEntry.id,
+      },
+    });
+
+    const fiscalYear = new Date().getFullYear();
+    const counter = await tx.receiptCounter.upsert({
+      where: { collegeId_fiscalYear: { collegeId: txn.collegeId, fiscalYear } },
+      update: { lastSeq: { increment: 1 } },
+      create: { collegeId: txn.collegeId, fiscalYear, lastSeq: 1 },
+    });
+    const receiptNo = `${txn.student.college.receiptPrefix}-${fiscalYear}-${String(counter.lastSeq).padStart(4, '0')}`;
+
+    const receipt = await tx.receipt.create({
+      data: {
+        receiptNo,
+        collegeId: txn.collegeId,
+        studentId: txn.studentId,
+        paymentTransactionId: txn.id,
+        ledgerEntryId: ledgerEntry.id,
+        amount: txn.amount,
+        paymentMode: PaymentMode.UPI_GATEWAY,
+      },
+    });
+
+    return { alreadyProcessed: false, txn: updatedTxn, receipt, student: txn.student };
+  });
+
+  if (!txResult.alreadyProcessed && txResult.receipt && txResult.student) {
+    const pdfKey = await generateReceiptPdf({
+      receiptNo: txResult.receipt.receiptNo,
+      collegeCode: txResult.student.college.code,
+      collegeName: txResult.student.college.name,
+      collegeCity: txResult.student.college.city,
+      studentName: txResult.student.studentName,
+      registrationNo: txResult.student.registrationNo,
+      courseName: txResult.student.course.name,
+      sessionName: txResult.student.session.name,
+      amount: toNum(txResult.receipt.amount),
+      paymentMode: 'ICICI UPI / Online Gateway',
+      gatewayPaymentId: params.gatewayPaymentId,
+      issuedAt: txResult.receipt.issuedAt,
+    });
+
+    const updatedReceipt = await prisma.receipt.update({
+      where: { id: txResult.receipt.id },
+      data: { pdfFileKey: pdfKey },
+    });
+    return { alreadyProcessed: false, receipt: updatedReceipt };
+  }
+
+  return { alreadyProcessed: true, receipt: txResult.receipt };
+}
+
+// 1. Student App: Create flexible partial payment order routed to college's ICICI bank account
+studentPaymentsRouter.post('/create-order', requireStudent, async (req, res, next) => {
+  try {
+    const { amount } = z.object({ amount: z.coerce.number().positive() }).parse(req.body);
+
+    const student = await prisma.student.findUnique({
+      where: { id: req.student!.id },
+      include: { college: true },
+    });
+    if (!student) throw new AppError(404, 'Student not found');
+
+    const summary = await getStudentFeeSummary(student.id, false);
+    if (summary.pendingFee <= 0) {
+      throw new AppError(400, 'No pending fee balance remaining');
+    }
+    if (amount > summary.pendingFee) {
+      throw new AppError(400, `Amount (${amount}) exceeds pending balance (${summary.pendingFee})`);
+    }
+
+    const adapter = getPaymentGatewayAdapter();
+    const order = await adapter.createOrder({
+      orderId: `ORD-${Date.now()}`,
+      amount,
+      studentRegistrationNo: student.registrationNo,
+      studentEmail: student.email,
+      studentMobile: student.studentMobile,
+      college: {
+        collegeId: student.college.id,
+        collegeCode: student.college.code,
+        collegeName: student.college.name,
+        iciciMerchantId: student.college.iciciMerchantId,
+        iciciBankAccountLabel: student.college.iciciBankAccountLabel,
+        iciciConfigJson: student.college.iciciConfigJson,
+      },
+    });
+
+    const txn = await prisma.paymentTransaction.create({
+      data: {
+        studentId: student.id,
+        collegeId: student.collegeId,
+        amount,
+        gatewayProvider: order.provider,
+        gatewayOrderId: order.gatewayOrderId,
+        status: PaymentStatus.CREATED,
+      },
+    });
+
+    res.status(201).json({
+      transactionId: txn.id,
+      gatewayProvider: order.provider,
+      gatewayOrderId: order.gatewayOrderId,
+      amount,
+      settlementTarget: order.settlementTarget,
+      checkoutUrl: order.checkoutUrl,
+      upiIntentUri: order.upiIntentUri,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// 2. Local Sandbox Helper (only active when PAYMENT_GATEWAY_MODE=mock)
+studentPaymentsRouter.post('/mock-confirm', requireStudent, async (req, res, next) => {
+  try {
+    if (env.PAYMENT_GATEWAY_MODE !== 'mock') {
+      throw new AppError(403, 'Mock payment endpoint is disabled in live ICICI mode');
+    }
+    const { gatewayOrderId } = z.object({ gatewayOrderId: z.string().min(3) }).parse(req.body);
+    const txn = await prisma.paymentTransaction.findUnique({ where: { gatewayOrderId } });
+    if (!txn || txn.studentId !== req.student!.id) {
+      throw new AppError(404, 'Payment order not found');
+    }
+    const paymentId = `MOCK_UPI_${crypto.randomBytes(6).toString('hex').toUpperCase()}`;
+    const result = await finalizeSuccessfulPayment({
+      gatewayOrderId,
+      gatewayPaymentId: paymentId,
+      rawPayload: { mode: 'MOCK_CONFIRM', gatewayOrderId, paymentId },
+    });
+    res.json({
+      ok: true,
+      alreadyProcessed: result.alreadyProcessed,
+      receipt: result.receipt ? { ...result.receipt, amount: toNum(result.receipt.amount) } : null,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// 3. Student App: List my official receipts
+studentPaymentsRouter.get('/receipts', requireStudent, async (req, res, next) => {
+  try {
+    const receipts = await prisma.receipt.findMany({
+      where: { studentId: req.student!.id },
+      include: { college: { select: { code: true, name: true } } },
+      orderBy: { issuedAt: 'desc' },
+    });
+    res.json({
+      receipts: receipts.map((r) => ({ ...r, amount: toNum(r.amount) })),
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// 4. ICICI Payment Gateway Webhook (Signature-verified + Idempotent)
+paymentsWebhookRouter.post('/icici/webhook', async (req, res, next) => {
+  try {
+    const signature = (req.headers['x-icici-signature'] || req.headers['x-gateway-signature']) as string | undefined;
+    const rawBody = JSON.stringify(req.body);
+    const adapter = getPaymentGatewayAdapter();
+
+    if (!adapter.verifyWebhookSignature(rawBody, signature)) {
+      throw new AppError(401, 'Invalid gateway webhook signature');
+    }
+
+    const body = z
+      .object({
+        gatewayOrderId: z.string().min(1),
+        gatewayPaymentId: z.string().min(1),
+        status: z.enum(['SUCCESS', 'FAILED']),
+      })
+      .parse(req.body);
+
+    if (body.status === 'FAILED') {
+      await prisma.paymentTransaction.updateMany({
+        where: { gatewayOrderId: body.gatewayOrderId, status: PaymentStatus.CREATED },
+        data: { status: PaymentStatus.FAILED, gatewayPaymentId: body.gatewayPaymentId, rawWebhookPayload: req.body },
+      });
+      res.json({ ok: true, status: 'FAILED' });
+      return;
+    }
+
+    const result = await finalizeSuccessfulPayment({
+      gatewayOrderId: body.gatewayOrderId,
+      gatewayPaymentId: body.gatewayPaymentId,
+      rawPayload: req.body,
+    });
+
+    res.json({
+      ok: true,
+      alreadyProcessed: result.alreadyProcessed,
+      receiptNo: result.receipt?.receiptNo,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// 5. Authenticated Receipt PDF Download (Student own OR Scoped Admin)
+sharedReceiptsRouter.get('/:id/pdf', async (req, res, next) => {
+  try {
+    const authHeader = req.headers.authorization;
+    const queryToken = req.query.token as string | undefined;
+    const token = authHeader?.startsWith('Bearer ') ? authHeader.slice(7).trim() : queryToken;
+    if (!token) throw new AppError(401, 'Authentication token required');
+
+    const decoded = jwt.verify(token, env.JWT_SECRET) as { sub: string; actor: string };
+    const receipt = await prisma.receipt.findUnique({ where: { id: String(req.params.id) } });
+    if (!receipt || !receipt.pdfFileKey) throw new AppError(404, 'Receipt PDF not found');
+
+    if (decoded.actor === 'STUDENT') {
+      if (receipt.studentId !== decoded.sub) throw new AppError(403, 'Access denied');
+    } else if (decoded.actor === 'ADMIN') {
+      const admin = await prisma.adminUser.findUnique({ where: { id: decoded.sub } });
+      if (!admin || !admin.isActive) throw new AppError(401, 'Invalid admin');
+      if (admin.role === AdminRole.COLLEGE_STAFF && admin.collegeId !== receipt.collegeId) {
+        throw new AppError(403, 'Access denied for this college receipt');
+      }
+    } else {
+      throw new AppError(403, 'Unauthorized');
+    }
+
+    const absPath = path.resolve(env.UPLOAD_DIR_ABS, receipt.pdfFileKey);
+    if (!absPath.startsWith(env.UPLOAD_DIR_ABS) || !fs.existsSync(absPath)) {
+      throw new AppError(404, 'Receipt file missing on disk');
+    }
+
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `inline; filename="${receipt.receiptNo}.pdf"`);
+    fs.createReadStream(absPath).pipe(res);
+  } catch (err) {
+    if (err instanceof AppError) return next(err);
+    next(new AppError(401, 'Invalid token'));
+  }
+});

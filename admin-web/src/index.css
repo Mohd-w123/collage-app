@@ -1,0 +1,13 @@
+@import "tailwindcss";
+
+@layer utilities {
+  .brand-grad {
+    background: linear-gradient(135deg, #1e3a8a 0%, #312e81 55%, #4338ca 100%);
+  }
+  .gold-grad {
+    background: linear-gradient(135deg, #d97706 0%, #f59e0b 100%);
+  }
+  .emerald-grad {
+    background: linear-gradient(135deg, #047857 0%, #10b981 100%);
+  }
+}
