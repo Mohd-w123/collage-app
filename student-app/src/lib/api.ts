@@ -1,6 +1,9 @@
+import { Platform } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
 
-export const API_URL = process.env.EXPO_PUBLIC_API_URL || 'http://10.0.2.2:5000/api';
+export const API_URL =
+  process.env.EXPO_PUBLIC_API_URL ||
+  (Platform.OS === 'android' ? 'http://10.0.2.2:5000/api' : 'http://localhost:5000/api');
 const TOKEN_KEY = 'student_jwt_token';
 
 export async function getStudentToken(): Promise<string | null> {

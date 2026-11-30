@@ -166,13 +166,18 @@ studentPaymentsRouter.post('/create-order', requireStudent, async (req, res, nex
       },
     });
 
+    const checkoutUrl =
+      order.provider === 'MOCK'
+        ? `${req.protocol}://${req.get('host')}/api/payments/dummy-icici/checkout?orderId=${encodeURIComponent(order.gatewayOrderId)}`
+        : order.checkoutUrl;
+
     res.status(201).json({
       transactionId: txn.id,
       gatewayProvider: order.provider,
       gatewayOrderId: order.gatewayOrderId,
       amount,
       settlementTarget: order.settlementTarget,
-      checkoutUrl: order.checkoutUrl,
+      checkoutUrl,
       upiIntentUri: order.upiIntentUri,
     });
   } catch (err) {
@@ -180,28 +185,150 @@ studentPaymentsRouter.post('/create-order', requireStudent, async (req, res, nex
   }
 });
 
-// 2. Local Sandbox Helper (only active when PAYMENT_GATEWAY_MODE=mock)
+// 2. Local Dummy ICICI Sandbox Helper (only active when PAYMENT_GATEWAY_MODE=mock)
 studentPaymentsRouter.post('/mock-confirm', requireStudent, async (req, res, next) => {
   try {
     if (env.PAYMENT_GATEWAY_MODE !== 'mock') {
       throw new AppError(403, 'Mock payment endpoint is disabled in live ICICI mode');
     }
-    const { gatewayOrderId } = z.object({ gatewayOrderId: z.string().min(3) }).parse(req.body);
+    const { gatewayOrderId, outcome, method } = z
+      .object({
+        gatewayOrderId: z.string().min(3),
+        outcome: z.enum(['SUCCESS', 'FAILED']).default('SUCCESS'),
+        method: z.enum(['UPI', 'CARD', 'NETBANKING']).default('UPI'),
+      })
+      .parse(req.body);
+
     const txn = await prisma.paymentTransaction.findUnique({ where: { gatewayOrderId } });
     if (!txn || txn.studentId !== req.student!.id) {
       throw new AppError(404, 'Payment order not found');
     }
-    const paymentId = `MOCK_UPI_${crypto.randomBytes(6).toString('hex').toUpperCase()}`;
+
+    const paymentId = `DUMMY_ICICI_${method}_${crypto.randomBytes(5).toString('hex').toUpperCase()}`;
+
+    if (outcome === 'FAILED') {
+      await prisma.paymentTransaction.updateMany({
+        where: { gatewayOrderId, status: PaymentStatus.CREATED },
+        data: {
+          status: PaymentStatus.FAILED,
+          gatewayPaymentId: paymentId,
+          rawWebhookPayload: { mode: 'DUMMY_ICICI_FAIL', method, gatewayOrderId, paymentId },
+        },
+      });
+      res.json({ ok: true, status: 'FAILED', receipt: null });
+      return;
+    }
+
     const result = await finalizeSuccessfulPayment({
       gatewayOrderId,
       gatewayPaymentId: paymentId,
-      rawPayload: { mode: 'MOCK_CONFIRM', gatewayOrderId, paymentId },
+      rawPayload: { mode: 'DUMMY_ICICI_SUCCESS', method, gatewayOrderId, paymentId },
     });
     res.json({
       ok: true,
+      status: 'SUCCESS',
       alreadyProcessed: result.alreadyProcessed,
       receipt: result.receipt ? { ...result.receipt, amount: toNum(result.receipt.amount) } : null,
     });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// 2b. Hosted Dummy ICICI Checkout HTML Page (for browser/WebView testing without real deduction)
+paymentsWebhookRouter.get('/dummy-icici/checkout', async (req, res, next) => {
+  try {
+    if (env.PAYMENT_GATEWAY_MODE !== 'mock') {
+      throw new AppError(403, 'Dummy ICICI checkout is disabled in live mode');
+    }
+    const orderId = String(req.query.orderId || '');
+    if (!orderId) throw new AppError(400, 'orderId query parameter is required');
+
+    const txn = await prisma.paymentTransaction.findUnique({
+      where: { gatewayOrderId: orderId },
+      include: {
+        student: { select: { studentName: true, registrationNo: true } },
+        college: { select: { name: true, iciciBankAccountLabel: true } },
+      },
+    });
+    if (!txn) throw new AppError(404, 'Payment order not found');
+
+    const amtFormatted = toNum(txn.amount).toLocaleString('en-IN', { minimumFractionDigits: 2 });
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.send(`<!doctype html>
+<html>
+<head>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ICICI Payment Gateway (Dummy Sandbox)</title>
+  <style>
+    body { font-family: Arial, sans-serif; background: #f1f5f9; margin: 0; padding: 24px; color: #0f172a; }
+    .card { max-width: 420px; margin: 20px auto; background: #fff; border-radius: 16px; overflow: hidden; box-shadow: 0 10px 25px rgba(15,23,42,.1); border: 1px solid #e2e8f0; }
+    .hdr { background: linear-gradient(135deg,#9a3412,#ea580c); color: #fff; padding: 18px 20px; }
+    .hdr small { opacity: .9; display: block; font-size: 12px; }
+    .body { padding: 20px; font-size: 14px; }
+    .row { display: flex; justify-content: space-between; margin: 8px 0; }
+    .amt { font-size: 24px; font-weight: 800; color: #1e3a8a; margin: 12px 0; }
+    .btn { width: 100%; padding: 12px; border: 0; border-radius: 10px; font-weight: 700; cursor: pointer; margin-top: 10px; font-size: 14px; }
+    .ok { background: #047857; color: #fff; }
+    .fail { background: #ffe4e6; color: #be123c; }
+    .note { font-size: 12px; color: #64748b; margin-top: 12px; text-align: center; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="hdr">
+      <strong>ICICI Payment Gateway — Test Sandbox</strong>
+      <small>No real money will be deducted</small>
+    </div>
+    <div class="body">
+      <div class="row"><span>College</span><strong>${txn.college.name}</strong></div>
+      <div class="row"><span>Settlement</span><strong>${txn.college.iciciBankAccountLabel || 'College Bank'}</strong></div>
+      <div class="row"><span>Student</span><strong>${txn.student.studentName} (${txn.student.registrationNo})</strong></div>
+      <div class="row"><span>Order ID</span><span style="font-family:monospace;font-size:12px">${txn.gatewayOrderId}</span></div>
+      <div class="amt">₹${amtFormatted}</div>
+      <form method="POST" action="/api/payments/dummy-icici/complete">
+        <input type="hidden" name="gatewayOrderId" value="${txn.gatewayOrderId}" />
+        <button class="btn ok" type="submit" name="outcome" value="SUCCESS">Simulate Successful Payment</button>
+        <button class="btn fail" type="submit" name="outcome" value="FAILED">Simulate Failed / Cancelled</button>
+      </form>
+      <div class="note">Status: ${txn.status} · Safe Test Environment</div>
+    </div>
+  </div>
+</body>
+</html>`);
+  } catch (err) {
+    next(err);
+  }
+});
+
+paymentsWebhookRouter.post('/dummy-icici/complete', async (req, res, next) => {
+  try {
+    if (env.PAYMENT_GATEWAY_MODE !== 'mock') {
+      throw new AppError(403, 'Dummy ICICI checkout is disabled in live mode');
+    }
+    const { gatewayOrderId, outcome } = z
+      .object({
+        gatewayOrderId: z.string().min(3),
+        outcome: z.enum(['SUCCESS', 'FAILED']),
+      })
+      .parse(req.body);
+
+    const paymentId = `DUMMY_ICICI_WEB_${crypto.randomBytes(5).toString('hex').toUpperCase()}`;
+    if (outcome === 'FAILED') {
+      await prisma.paymentTransaction.updateMany({
+        where: { gatewayOrderId, status: PaymentStatus.CREATED },
+        data: { status: PaymentStatus.FAILED, gatewayPaymentId: paymentId, rawWebhookPayload: { outcome, paymentId } },
+      });
+      res.send('<h2>Payment Marked as FAILED (Test Mode)</h2><p>No fee balance was deducted. You may close this window and return to the app.</p>');
+      return;
+    }
+
+    const result = await finalizeSuccessfulPayment({
+      gatewayOrderId,
+      gatewayPaymentId: paymentId,
+      rawPayload: { mode: 'DUMMY_ICICI_WEB', gatewayOrderId, paymentId },
+    });
+    res.send(`<h2>Payment Successful (Test Mode)</h2><p>Receipt No: <strong>${result.receipt?.receiptNo}</strong></p><p>You may close this window and refresh the app.</p>`);
   } catch (err) {
     next(err);
   }

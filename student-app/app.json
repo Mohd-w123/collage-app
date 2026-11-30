@@ -11,6 +11,10 @@
     },
     "ios": {
       "bundleIdentifier": "in.edu.newindiancolleges.student"
-    }
+    },
+    "plugins": [
+      "expo-asset",
+      "expo-font"
+    ]
   }
 }

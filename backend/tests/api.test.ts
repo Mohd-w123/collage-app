@@ -57,4 +57,9 @@ describe('Backend API & Gateway Adapter Smoke Tests', () => {
     expect(adapter.verifyWebhookSignature(body, sig)).toBe(true);
     expect(adapter.verifyWebhookSignature(body, 'invalid_sig')).toBe(false);
   });
+
+  it('requires orderId for dummy ICICI sandbox checkout page', async () => {
+    const res = await request(app).get('/api/payments/dummy-icici/checkout');
+    expect(res.status).toBe(400);
+  });
 });

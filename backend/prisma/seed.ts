@@ -521,7 +521,229 @@ async function main() {
     create: { key: 'referral_program_enabled', valueJson: { enabled: true } },
   });
 
-  console.log('Seed completed successfully (6 colleges, courses, doc rules, fee structures, admins).');
+  // 6. Demo Test Students (across Polytechnic, ITI, Pharmacy)
+  const studentPass = await bcrypt.hash('Student@123', 10);
+
+  async function ensureStudentSeed(params: {
+    registrationNo: string;
+    email: string;
+    collegeCode: string;
+    courseCode: string;
+    studyYear: number;
+    studentName: string;
+    fatherName: string;
+    dob: string;
+    gender: string;
+    category: string;
+    studentMobile: string;
+    aadharNumber: string;
+    abcApaarId?: string;
+    charges: Array<{ title: string; amount: number; isStudentVisible: boolean; isReceipted: boolean }>;
+    openingPaid: number;
+  }) {
+    const existing = await prisma.student.findUnique({ where: { registrationNo: params.registrationNo } });
+    if (existing) return existing;
+
+    const college = await prisma.college.findUniqueOrThrow({ where: { code: params.collegeCode } });
+    const course = await prisma.course.findFirstOrThrow({
+      where: { collegeId: college.id, code: params.courseCode },
+    });
+    const session = await prisma.academicSession.findUniqueOrThrow({ where: { name: '2025-26' } });
+
+    const created = await prisma.student.create({
+      data: {
+        collegeId: college.id,
+        courseId: course.id,
+        sessionId: session.id,
+        studyYear: params.studyYear,
+        registrationNo: params.registrationNo,
+        email: params.email,
+        passwordHash: studentPass,
+        accountStatus: 'ACTIVE',
+        studentName: params.studentName,
+        fatherName: params.fatherName,
+        dob: params.dob,
+        gender: params.gender,
+        category: params.category,
+        studentMobile: params.studentMobile,
+        guardianMobile: '9876500001',
+        aadharNumber: params.aadharNumber,
+        abcApaarId: params.abcApaarId ?? null,
+        address: 'Jhunjhunu, Rajasthan',
+      },
+    });
+
+    for (const ch of params.charges) {
+      await prisma.feeLedgerEntry.create({
+        data: {
+          studentId: created.id,
+          collegeId: college.id,
+          entryType: ch.isStudentVisible ? 'BASE_FEE' : 'NON_RECEIPTED_INTERNAL',
+          title: ch.title,
+          amount: ch.amount,
+          direction: 'DEBIT',
+          isStudentVisible: ch.isStudentVisible,
+          isReceipted: ch.isReceipted,
+        },
+      });
+    }
+
+    if (params.openingPaid > 0) {
+      await prisma.feeLedgerEntry.create({
+        data: {
+          studentId: created.id,
+          collegeId: college.id,
+          entryType: 'OPENING_PAID',
+          title: 'Historical Paid Fee (Seeded Opening Record)',
+          amount: params.openingPaid,
+          direction: 'CREDIT',
+          isStudentVisible: true,
+          isReceipted: true,
+          referenceNote: 'SEED-OLD-REC',
+        },
+      });
+    }
+
+    return created;
+  }
+
+  const rahul = await ensureStudentSeed({
+    registrationNo: 'NIPC-2025-EE-001',
+    email: 'rahul.sharma@example.com',
+    collegeCode: 'NIPC',
+    courseCode: 'EE-1Y',
+    studyYear: 1,
+    studentName: 'Rahul Sharma',
+    fatherName: 'Rajesh Sharma',
+    dob: '14-05-2007',
+    gender: 'Male',
+    category: 'GEN',
+    studentMobile: '9876543210',
+    aadharNumber: '451288771101',
+    abcApaarId: '123456789012',
+    charges: [{ title: 'Annual Composite Tuition Fee', amount: 27000, isStudentVisible: true, isReceipted: true }],
+    openingPaid: 15000,
+  });
+
+  const vikash = await ensureStudentSeed({
+    registrationNo: 'NIPC-2025-EE-108',
+    email: 'vikash.saini@example.com',
+    collegeCode: 'NIPC',
+    courseCode: 'EE-2Y',
+    studyYear: 2,
+    studentName: 'Vikash Saini',
+    fatherName: 'Mahesh Saini',
+    dob: '22-08-2005',
+    gender: 'Male',
+    category: 'OBC',
+    studentMobile: '9829011223',
+    aadharNumber: '551299882202',
+    abcApaarId: '234567890123',
+    charges: [{ title: 'Annual Composite Tuition Fee (Direct 2nd Year)', amount: 34000, isStudentVisible: true, isReceipted: true }],
+    openingPaid: 20000,
+  });
+
+  // Seed referral from Rahul -> Vikash (credits ₹2,000 waiver to Rahul)
+  const existingRef = await prisma.referral.findUnique({ where: { referredStudentId: vikash.id } });
+  if (!existingRef) {
+    const waiverEntry = await prisma.feeLedgerEntry.create({
+      data: {
+        studentId: rahul.id,
+        collegeId: rahul.collegeId,
+        entryType: 'REFERRAL_WAIVER',
+        title: `Referral Waiver (Referred ${vikash.studentName} - ${vikash.registrationNo})`,
+        amount: 2000,
+        direction: 'CREDIT',
+        isStudentVisible: true,
+        isReceipted: true,
+        referenceNote: 'Seeded Referral Waiver',
+      },
+    });
+    await prisma.referral.create({
+      data: {
+        referrerStudentId: rahul.id,
+        referredStudentId: vikash.id,
+        waiverAmount: 2000,
+        status: 'APPROVED',
+        ledgerEntryId: waiverEntry.id,
+        reviewedAt: new Date(),
+      },
+    });
+  }
+
+  // Seed sample doc statuses for Rahul (1 Approved, 1 Rejected with remarks for re-upload test)
+  const doc10th = docTypeMap.get('TENTH_MARKSHEET');
+  const docDomicile = docTypeMap.get('DOMICILE_CERT');
+  if (doc10th) {
+    await prisma.studentDocument.upsert({
+      where: { studentId_documentTypeId: { studentId: rahul.id, documentTypeId: doc10th } },
+      update: {},
+      create: {
+        studentId: rahul.id,
+        documentTypeId: doc10th,
+        status: 'APPROVED',
+        adminRemarks: 'Verified 10th marksheet',
+        reviewedAt: new Date(),
+      },
+    });
+  }
+  if (docDomicile) {
+    await prisma.studentDocument.upsert({
+      where: { studentId_documentTypeId: { studentId: rahul.id, documentTypeId: docDomicile } },
+      update: {},
+      create: {
+        studentId: rahul.id,
+        documentTypeId: docDomicile,
+        status: 'REJECTED',
+        adminRemarks: 'Scan is blurry — please upload a clear PDF or JPG',
+        reviewedAt: new Date(),
+      },
+    });
+  }
+
+  await ensureStudentSeed({
+    registrationNo: 'NITI-2025-EL-019',
+    email: 'amit.iti@example.com',
+    collegeCode: 'NITI',
+    courseCode: 'ITI-EL',
+    studyYear: 1,
+    studentName: 'Amit Kumar',
+    fatherName: 'Ramesh Kumar',
+    dob: '03-11-2006',
+    gender: 'Male',
+    category: 'SC',
+    studentMobile: '9610223344',
+    aadharNumber: '771266554404',
+    charges: [
+      { title: 'Annual Trade Fee', amount: 20000, isStudentVisible: true, isReceipted: true },
+      { title: 'Registration Fee', amount: 500, isStudentVisible: true, isReceipted: true },
+      { title: 'Extra Exam & Practical Fees', amount: 1500, isStudentVisible: false, isReceipted: false },
+    ],
+    openingPaid: 10500,
+  });
+
+  await ensureStudentSeed({
+    registrationNo: 'NIIP-2025-DP-008',
+    email: 'priya.verma@example.com',
+    collegeCode: 'NIIP',
+    courseCode: 'DPHARM',
+    studyYear: 1,
+    studentName: 'Priya Verma',
+    fatherName: 'Anil Verma',
+    dob: '19-07-2006',
+    gender: 'Female',
+    category: 'OBC',
+    studentMobile: '9414334455',
+    aadharNumber: '881255445505',
+    abcApaarId: '456789012345',
+    charges: [
+      { title: 'Tuition + Enrollment + Practical + Exam Fee', amount: 80000, isStudentVisible: true, isReceipted: true },
+      { title: 'Custom Fee: Hostel Fee', amount: 12000, isStudentVisible: true, isReceipted: true },
+    ],
+    openingPaid: 40000,
+  });
+
+  console.log('Seed completed successfully (6 colleges, courses, doc rules, fee structures, admins, 4 demo students).');
 }
 
 main()

@@ -1,6 +1,12 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Alert, Linking, RefreshControl, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { Alert, Linking, Modal, RefreshControl, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { studentApi } from '../lib/api';
+
+interface DummyOrderState {
+  gatewayOrderId: string;
+  amount: number;
+  settlementTarget: string;
+}
 
 export function FeesScreen() {
   const [summary, setSummary] = useState<any>(null);
@@ -8,6 +14,8 @@ export function FeesScreen() {
   const [amountInput, setAmountInput] = useState('');
   const [refreshing, setRefreshing] = useState(false);
   const [paying, setPaying] = useState(false);
+  const [dummyOrder, setDummyOrder] = useState<DummyOrderState | null>(null);
+  const [payMethod, setPayMethod] = useState<'UPI' | 'CARD' | 'NETBANKING'>('UPI');
 
   const load = useCallback(async () => {
     setRefreshing(true);
@@ -44,25 +52,52 @@ export function FeesScreen() {
         gatewayProvider: 'MOCK' | 'ICICI';
         gatewayOrderId: string;
         checkoutUrl: string | null;
-        upiIntentUri: string | null;
         settlementTarget: string;
       }>('/student/payments/create-order', { amount: amt });
 
       if (order.gatewayProvider === 'ICICI' && order.checkoutUrl) {
         await Linking.openURL(order.checkoutUrl);
       } else {
-        // Local dev sandbox confirmation
-        const confirmRes = await studentApi.post<{ receipt: { receiptNo: string } }>('/student/payments/mock-confirm', {
+        // Open interactive Dummy ICICI Sandbox modal (no real money deducted)
+        setDummyOrder({
           gatewayOrderId: order.gatewayOrderId,
+          amount: amt,
+          settlementTarget: order.settlementTarget,
         });
+      }
+    } catch (err) {
+      Alert.alert('Payment Error', err instanceof Error ? err.message : 'Unable to initiate payment');
+    } finally {
+      setPaying(false);
+    }
+  }
+
+  async function completeDummyPayment(outcome: 'SUCCESS' | 'FAILED') {
+    if (!dummyOrder) return;
+    setPaying(true);
+    try {
+      const res = await studentApi.post<{ status: string; receipt: { receiptNo: string } | null }>(
+        '/student/payments/mock-confirm',
+        {
+          gatewayOrderId: dummyOrder.gatewayOrderId,
+          outcome,
+          method: payMethod,
+        },
+      );
+      const paidAmt = dummyOrder.amount;
+      const target = dummyOrder.settlementTarget;
+      setDummyOrder(null);
+      if (res.status === 'FAILED') {
+        Alert.alert('Test Payment Failed', 'Simulated failure recorded. Your fee balance was not changed.');
+      } else {
         Alert.alert(
-          'Payment Verified',
-          `₹${amt.toLocaleString('en-IN')} settled to ${order.settlementTarget}.\nReceipt: ${confirmRes.receipt?.receiptNo}`,
+          'Dummy ICICI Payment Verified',
+          `₹${paidAmt.toLocaleString('en-IN')} credited (Test Mode) → ${target}\nReceipt: ${res.receipt?.receiptNo}`,
         );
       }
       await load();
     } catch (err) {
-      Alert.alert('Payment Error', err instanceof Error ? err.message : 'Unable to initiate payment');
+      Alert.alert('Error', err instanceof Error ? err.message : 'Unable to complete test payment');
     } finally {
       setPaying(false);
     }
@@ -124,7 +159,7 @@ export function FeesScreen() {
             style={styles.input}
           />
           <TouchableOpacity style={styles.payBtn} disabled={paying} onPress={handlePay}>
-            <Text style={styles.payBtnText}>{paying ? 'Processing...' : 'Pay via ICICI Payment Gateway / UPI'}</Text>
+            <Text style={styles.payBtnText}>{paying ? 'Opening Gateway...' : 'Pay via ICICI Payment Gateway / UPI'}</Text>
           </TouchableOpacity>
         </View>
       )}
@@ -150,6 +185,54 @@ export function FeesScreen() {
           </View>
         ))}
       </View>
+
+      {/* Interactive Dummy ICICI Payment Gateway Modal */}
+      <Modal visible={Boolean(dummyOrder)} transparent animationType="slide">
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            <View style={styles.iciciHeader}>
+              <Text style={styles.iciciTitle}>ICICI Payment Gateway (Dummy Sandbox)</Text>
+              <Text style={styles.iciciSub}>Test mode only — no real money is deducted</Text>
+            </View>
+            <View style={styles.modalBody}>
+              <Text style={styles.muted}>Order: {dummyOrder?.gatewayOrderId}</Text>
+              <Text style={styles.muted}>Settlement: {dummyOrder?.settlementTarget}</Text>
+              <Text style={styles.modalAmount}>₹{dummyOrder?.amount.toLocaleString('en-IN')}</Text>
+
+              <Text style={styles.methodLabel}>Select Payment Method</Text>
+              <View style={styles.chipRow}>
+                {(['UPI', 'CARD', 'NETBANKING'] as const).map((m) => (
+                  <TouchableOpacity
+                    key={m}
+                    onPress={() => setPayMethod(m)}
+                    style={[styles.chip, payMethod === m && styles.chipActive]}
+                  >
+                    <Text style={[styles.chipText, payMethod === m && styles.chipTextActive]}>{m}</Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+
+              <TouchableOpacity
+                style={styles.successBtn}
+                disabled={paying}
+                onPress={() => completeDummyPayment('SUCCESS')}
+              >
+                <Text style={styles.payBtnText}>{paying ? 'Processing...' : 'Simulate Payment Success'}</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.failBtn}
+                disabled={paying}
+                onPress={() => completeDummyPayment('FAILED')}
+              >
+                <Text style={styles.failBtnText}>Simulate Payment Failure</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={styles.cancelLink} onPress={() => setDummyOrder(null)}>
+                <Text style={styles.muted}>Cancel &amp; Return</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </ScrollView>
   );
 }
@@ -170,8 +253,22 @@ const styles = StyleSheet.create({
   totalVal: { fontSize: 18, fontWeight: '800', color: '#1e3a8a' },
   chipRow: { flexDirection: 'row', gap: 8 },
   chip: { flex: 1, backgroundColor: '#f8fafc', borderWidth: 1, borderColor: '#cbd5e1', borderRadius: 10, paddingVertical: 8, alignItems: 'center' },
+  chipActive: { backgroundColor: '#1e3a8a', borderColor: '#1e3a8a' },
   chipText: { fontSize: 12, fontWeight: '700', color: '#1e293b' },
+  chipTextActive: { color: '#fff' },
   input: { backgroundColor: '#f8fafc', borderWidth: 1, borderColor: '#cbd5e1', borderRadius: 12, padding: 12, fontSize: 16, fontWeight: '700' },
   payBtn: { backgroundColor: '#1e3a8a', borderRadius: 12, paddingVertical: 13, alignItems: 'center' },
   payBtnText: { color: '#fff', fontWeight: '700', fontSize: 13 },
+  modalBackdrop: { flex: 1, backgroundColor: 'rgba(15,23,42,0.55)', justifyContent: 'flex-end' },
+  modalCard: { backgroundColor: '#fff', borderTopLeftRadius: 24, borderTopRightRadius: 24, overflow: 'hidden' },
+  iciciHeader: { backgroundColor: '#c2410c', padding: 18 },
+  iciciTitle: { color: '#fff', fontSize: 16, fontWeight: '700' },
+  iciciSub: { color: '#ffedd5', fontSize: 12, marginTop: 2 },
+  modalBody: { padding: 18, gap: 10 },
+  modalAmount: { fontSize: 26, fontWeight: '800', color: '#1e3a8a', marginVertical: 4 },
+  methodLabel: { fontSize: 12, fontWeight: '700', color: '#334155' },
+  successBtn: { backgroundColor: '#047857', borderRadius: 12, paddingVertical: 13, alignItems: 'center', marginTop: 6 },
+  failBtn: { backgroundColor: '#ffe4e6', borderRadius: 12, paddingVertical: 12, alignItems: 'center' },
+  failBtnText: { color: '#be123c', fontWeight: '700', fontSize: 13 },
+  cancelLink: { alignItems: 'center', paddingVertical: 6 },
 });
