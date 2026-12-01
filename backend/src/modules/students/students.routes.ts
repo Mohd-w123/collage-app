@@ -8,7 +8,7 @@ import { env } from '../../config/env.js';
 import { AppError } from '../../app.js';
 import { requireAdmin, resolveScopedCollegeId } from '../../middleware/auth.js';
 import { getStudentFeeSummary } from '../fees/fee-ledger.service.js';
-import { sendPasswordResetEmail } from '../../config/mailer.js';
+import { sendPasswordResetEmail, sendStudentStatusNotificationEmail } from '../../config/mailer.js';
 import { toNum } from '../../utils/decimal.js';
 
 export const adminStudentsRouter = Router();
@@ -32,13 +32,14 @@ adminStudentsRouter.get('/', requireAdmin, async (req, res, next) => {
         ...(status ? { accountStatus: status } : {}),
         ...(search
           ? {
-              OR: [
-                { registrationNo: { contains: search, mode: 'insensitive' } },
-                { studentName: { contains: search, mode: 'insensitive' } },
-                { email: { contains: search, mode: 'insensitive' } },
-                { studentMobile: { contains: search, mode: 'insensitive' } },
-              ],
-            }
+            OR: [
+              { registrationNo: { contains: search, mode: 'insensitive' } },
+              { studentName: { contains: search, mode: 'insensitive' } },
+              { email: { contains: search, mode: 'insensitive' } },
+              { studentMobile: { contains: search, mode: 'insensitive' } },
+              { guardianMobile: { contains: search, mode: 'insensitive' } },
+            ],
+          }
           : {}),
       },
       include: {
@@ -382,17 +383,67 @@ adminStudentsRouter.patch('/:id', requireAdmin, async (req, res, next) => {
 
 adminStudentsRouter.patch('/:id/status', requireAdmin, async (req, res, next) => {
   try {
-    const existing = await prisma.student.findUnique({ where: { id: String(req.params.id) } });
+    const existing = await prisma.student.findUnique({
+      where: { id: String(req.params.id) },
+      include: { college: { select: { name: true } } },
+    });
     if (!existing) throw new AppError(404, 'Student not found');
     resolveScopedCollegeId(req, existing.collegeId);
 
-    const { accountStatus } = z.object({ accountStatus: z.nativeEnum(AccountStatus) }).parse(req.body);
+    const body = z
+      .object({
+        accountStatus: z.nativeEnum(AccountStatus),
+        reason: z.string().trim().max(500).optional(),
+        notifyStudent: z.boolean().default(true),
+      })
+      .parse(req.body);
+
+    const cleanedReason = body.reason?.trim() || null;
+    if (body.accountStatus !== AccountStatus.ACTIVE && !cleanedReason) {
+      throw new AppError(400, `Please provide a reason before marking the student as ${body.accountStatus}`);
+    }
+
     const updated = await prisma.student.update({
       where: { id: existing.id },
-      data: { accountStatus },
-      select: { id: true, registrationNo: true, studentName: true, accountStatus: true },
+      data: {
+        accountStatus: body.accountStatus,
+        dropoutReason: body.accountStatus === AccountStatus.ACTIVE ? null : cleanedReason,
+        droppedOutAt: body.accountStatus === AccountStatus.ACTIVE ? null : new Date(),
+      },
+      select: {
+        id: true,
+        registrationNo: true,
+        studentName: true,
+        email: true,
+        accountStatus: true,
+        dropoutReason: true,
+        droppedOutAt: true,
+      },
     });
-    res.json({ student: updated });
+
+    let notificationSent = false;
+    let notificationMessage = `Student status updated to ${updated.accountStatus}.`;
+    if (body.notifyStudent && existing.email) {
+      try {
+        const sentViaSmtp = await sendStudentStatusNotificationEmail({
+          to: existing.email,
+          studentName: existing.studentName,
+          registrationNo: existing.registrationNo,
+          collegeName: existing.college.name,
+          status: updated.accountStatus,
+          reason: updated.dropoutReason,
+        });
+        notificationSent = true;
+        notificationMessage = sentViaSmtp
+          ? `${updated.studentName} marked as ${updated.accountStatus} and notified at ${existing.email}.`
+          : `${updated.studentName} marked as ${updated.accountStatus} (notification logged in dev mailer for ${existing.email}).`;
+      } catch (mailErr) {
+        console.error('Failed to send student status notification email:', mailErr);
+        notificationMessage = `${updated.studentName} marked as ${updated.accountStatus}, but email notification to ${existing.email} failed.`;
+      }
+    }
+
+    res.json({ student: updated, notificationSent, notificationMessage });
   } catch (err) {
     next(err);
   }

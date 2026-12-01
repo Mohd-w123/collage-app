@@ -7,3 +7,7 @@ storage/
 *.log
 .DS_Store
 .expo/
+student-app/android/
+student-app/ios/
+*.apk
+*.tsbuildinfo

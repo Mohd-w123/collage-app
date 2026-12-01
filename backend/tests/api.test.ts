@@ -3,6 +3,7 @@ import request from 'supertest';
 import { describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
 import { getPaymentGatewayAdapter } from '../src/modules/payments/gateway.adapter.js';
+import { formatInactiveStudentMessage } from '../src/middleware/auth.js';
 import { env } from '../src/config/env.js';
 
 const app = createApp();
@@ -61,5 +62,12 @@ describe('Backend API & Gateway Adapter Smoke Tests', () => {
   it('requires orderId for dummy ICICI sandbox checkout page', async () => {
     const res = await request(app).get('/api/payments/dummy-icici/checkout');
     expect(res.status).toBe(400);
+  });
+
+  it('formats dropout and inactive messages with reason for student notification', () => {
+    expect(formatInactiveStudentMessage('DROPOUT', 'Moved to another city')).toContain('Dropout');
+    expect(formatInactiveStudentMessage('DROPOUT', 'Moved to another city')).toContain('Moved to another city');
+    expect(formatInactiveStudentMessage('INACTIVE', 'Pending verification')).toContain('deactivated');
+    expect(formatInactiveStudentMessage('INACTIVE', 'Pending verification')).toContain('Pending verification');
   });
 });

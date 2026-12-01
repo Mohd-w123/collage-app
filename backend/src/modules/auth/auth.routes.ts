@@ -7,7 +7,7 @@ import { AdminRole } from '@prisma/client';
 import { prisma } from '../../config/prisma.js';
 import { env } from '../../config/env.js';
 import { AppError } from '../../app.js';
-import { requireAdmin, requireStudent, requireSuperAdmin, signToken } from '../../middleware/auth.js';
+import { formatInactiveStudentMessage, requireAdmin, requireStudent, requireSuperAdmin, signToken } from '../../middleware/auth.js';
 import { sendPasswordResetEmail } from '../../config/mailer.js';
 
 export const adminAuthRouter = Router();
@@ -190,7 +190,7 @@ studentAuthRouter.post('/login', authLimiter, async (req, res, next) => {
       throw new AppError(401, 'Invalid Registration No / Email or password');
     }
     if (student.accountStatus !== 'ACTIVE') {
-      throw new AppError(403, 'Your student account is deactivated. Please contact your college admin.');
+      throw new AppError(403, formatInactiveStudentMessage(student.accountStatus, student.dropoutReason));
     }
 
     const ok = await bcrypt.compare(body.password, student.passwordHash);
@@ -248,7 +248,7 @@ studentAuthRouter.post('/forgot-password', authLimiter, async (req, res, next) =
     }
 
     if (student.accountStatus !== 'ACTIVE') {
-      throw new AppError(403, 'Account is deactivated. Contact college administration.');
+      throw new AppError(403, formatInactiveStudentMessage(student.accountStatus, student.dropoutReason));
     }
 
     const rawToken = crypto.randomBytes(32).toString('hex');
@@ -301,7 +301,7 @@ studentAuthRouter.post('/reset-password', authLimiter, async (req, res, next) =>
       throw new AppError(400, 'Reset link is invalid or has expired');
     }
     if (student.accountStatus !== 'ACTIVE') {
-      throw new AppError(403, 'Account is deactivated. Contact college administration.');
+      throw new AppError(403, formatInactiveStudentMessage(student.accountStatus, student.dropoutReason));
     }
 
     const passwordHash = await bcrypt.hash(body.newPassword, 10);

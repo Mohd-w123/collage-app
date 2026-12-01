@@ -7,14 +7,16 @@
     "scheme": "newindiancampus",
     "userInterfaceStyle": "light",
     "android": {
-      "package": "in.edu.newindiancolleges.student"
+      "package": "in.edu.newindiancolleges.student",
+      "versionCode": 1
     },
     "ios": {
       "bundleIdentifier": "in.edu.newindiancolleges.student"
     },
     "plugins": [
       "expo-asset",
-      "expo-font"
+      "expo-font",
+      "./plugins/withCleartextTraffic"
     ]
   }
 }

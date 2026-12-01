@@ -6,6 +6,12 @@ interface StudentDetailModalProps {
   onClose: () => void;
 }
 
+function statusBadgeClass(status: string) {
+  if (status === 'APPROVED') return 'bg-emerald-100 text-emerald-700';
+  if (status === 'REJECTED') return 'bg-rose-100 text-rose-700';
+  return 'bg-amber-100 text-amber-700';
+}
+
 export function StudentDetailModal({ studentId, onClose }: StudentDetailModalProps) {
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(false);
@@ -59,11 +65,36 @@ export function StudentDetailModal({ studentId, onClose }: StudentDetailModalPro
                 <p className="text-xs text-slate-500 font-mono">
                   {data.student.registrationNo} · {data.student.college.name}
                 </p>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Student Mobile: <span className="font-mono text-slate-700">{data.student.studentMobile}</span>
+                  {' · '}
+                  Guardian Mobile:{' '}
+                  <span className="font-mono text-slate-700">{data.student.guardianMobile || 'Not provided'}</span>
+                </p>
               </div>
               <button type="button" onClick={onClose} className="text-xs px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200">
                 Close
               </button>
             </div>
+
+            {data.student.accountStatus && data.student.accountStatus !== 'ACTIVE' && (
+              <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800 space-y-0.5">
+                <div className="font-bold">
+                  Status: {data.student.accountStatus}
+                  {data.student.droppedOutAt && (
+                    <span className="ml-2 font-normal text-rose-600">
+                      ({new Date(data.student.droppedOutAt).toLocaleDateString('en-IN')})
+                    </span>
+                  )}
+                </div>
+                {data.student.dropoutReason && (
+                  <div>
+                    <span className="font-semibold">Reason: </span>
+                    {data.student.dropoutReason}
+                  </div>
+                )}
+              </div>
+            )}
 
             <div className="grid grid-cols-3 gap-3 text-xs">
               <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
@@ -78,6 +109,70 @@ export function StudentDetailModal({ studentId, onClose }: StudentDetailModalPro
                 <div className="text-amber-700">Pending Balance</div>
                 <div className="text-base font-bold text-amber-800">₹{data.feeSummary.pendingFee.toLocaleString('en-IN')}</div>
               </div>
+            </div>
+
+            <div className="p-3 rounded-xl bg-indigo-50/60 border border-indigo-100 space-y-2 text-xs">
+              <div className="font-bold text-slate-700">Referral &amp; Waiver Details</div>
+
+              {data.student.referralReceived ? (
+                <div className="flex flex-wrap items-center justify-between gap-2 bg-white p-2.5 rounded-lg border border-indigo-100">
+                  <div>
+                    <span className="text-slate-500">Referred By: </span>
+                    <span className="font-semibold text-slate-900">
+                      {data.student.referralReceived.referrerStudent?.studentName}
+                    </span>
+                    <span className="ml-1.5 font-mono text-slate-500">
+                      ({data.student.referralReceived.referrerStudent?.registrationNo})
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-slate-500">Referral Waiver:</span>
+                    <span className="font-bold text-slate-900">
+                      ₹{Number(data.student.referralReceived.waiverAmount || 0).toLocaleString('en-IN')}
+                    </span>
+                    <span
+                      className={`px-1.5 py-0.5 rounded font-semibold text-[10px] ${statusBadgeClass(
+                        data.student.referralReceived.status
+                      )}`}
+                    >
+                      {data.student.referralReceived.status}
+                    </span>
+                  </div>
+                </div>
+              ) : (
+                <div className="text-slate-500">
+                  Referred By: <span className="font-medium text-slate-700">None</span> · Referral Waiver:{' '}
+                  <span className="font-medium text-slate-700">₹0</span>
+                </div>
+              )}
+
+              {Array.isArray(data.student.referralsGiven) && data.student.referralsGiven.length > 0 && (
+                <div className="space-y-1 pt-1">
+                  <div className="text-[11px] font-semibold text-slate-600">Referrals Given (Waiver Credited to This Student)</div>
+                  {data.student.referralsGiven.map((ref: any) => (
+                    <div
+                      key={ref.id}
+                      className="flex flex-wrap items-center justify-between gap-2 bg-white p-2 rounded-lg border border-indigo-100"
+                    >
+                      <div>
+                        <span className="text-slate-500">Referred: </span>
+                        <span className="font-semibold text-slate-900">{ref.referredStudent?.studentName}</span>
+                        <span className="ml-1.5 font-mono text-slate-500">
+                          ({ref.referredStudent?.registrationNo})
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <span className="font-bold text-emerald-700">
+                          ₹{Number(ref.waiverAmount || 0).toLocaleString('en-IN')}
+                        </span>
+                        <span className={`px-1.5 py-0.5 rounded font-semibold text-[10px] ${statusBadgeClass(ref.status)}`}>
+                          {ref.status}
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
 
             <div className="space-y-1.5 text-xs">

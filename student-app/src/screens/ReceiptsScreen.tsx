@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Linking, RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import { API_URL, getStudentToken, studentApi } from '../lib/api';
+import { getApiUrl, getStudentToken, studentApi } from '../lib/api';
 
 export function ReceiptsScreen() {
   const [receipts, setReceipts] = useState<any[]>([]);
@@ -21,8 +21,8 @@ export function ReceiptsScreen() {
   }, [load]);
 
   async function openPdf(receiptId: string) {
-    const token = await getStudentToken();
-    const url = `${API_URL}/receipts/${receiptId}/pdf?token=${encodeURIComponent(token || '')}`;
+    const [token, baseUrl] = await Promise.all([getStudentToken(), getApiUrl()]);
+    const url = `${baseUrl}/receipts/${receiptId}/pdf?token=${encodeURIComponent(token || '')}`;
     await Linking.openURL(url);
   }
 

@@ -1,6 +1,6 @@
 import { NextFunction, Request, Response } from 'express';
 import jwt, { SignOptions } from 'jsonwebtoken';
-import { AdminRole } from '@prisma/client';
+import { AccountStatus, AdminRole } from '@prisma/client';
 import { env } from '../config/env.js';
 import { prisma } from '../config/prisma.js';
 import { AppError } from '../app.js';
@@ -104,6 +104,14 @@ export function resolveScopedCollegeId(req: Request, requestedCollegeId?: string
   return requestedCollegeId;
 }
 
+export function formatInactiveStudentMessage(accountStatus: AccountStatus, dropoutReason?: string | null): string {
+  const reasonSuffix = dropoutReason?.trim() ? ` Reason: ${dropoutReason.trim()}.` : '';
+  if (accountStatus === AccountStatus.DROPOUT) {
+    return `Your student account has been marked as Dropout.${reasonSuffix} Please contact your college office.`;
+  }
+  return `Your student account is deactivated.${reasonSuffix} Please contact your college office.`;
+}
+
 export async function requireStudent(req: Request, _res: Response, next: NextFunction) {
   try {
     const token = extractBearer(req);
@@ -113,13 +121,13 @@ export async function requireStudent(req: Request, _res: Response, next: NextFun
     }
     const student = await prisma.student.findUnique({
       where: { id: decoded.sub },
-      select: { id: true, collegeId: true, registrationNo: true, email: true, accountStatus: true },
+      select: { id: true, collegeId: true, registrationNo: true, email: true, accountStatus: true, dropoutReason: true },
     });
     if (!student) {
       throw new AppError(401, 'Student account not found');
     }
-    if (student.accountStatus !== 'ACTIVE') {
-      throw new AppError(403, 'Your student account is deactivated. Contact your college office.');
+    if (student.accountStatus !== AccountStatus.ACTIVE) {
+      throw new AppError(403, formatInactiveStudentMessage(student.accountStatus, student.dropoutReason));
     }
     req.student = {
       id: student.id,

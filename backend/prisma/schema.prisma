@@ -21,6 +21,7 @@ enum AdmissionType {
 enum AccountStatus {
   ACTIVE
   INACTIVE
+  DROPOUT
 }
 
 enum EnquiryStatus {
@@ -214,6 +215,8 @@ model Student {
   resetTokenHash       String?
   resetTokenExpiresAt  DateTime?
   accountStatus        AccountStatus   @default(ACTIVE)
+  dropoutReason        String?
+  droppedOutAt         DateTime?
   studentName          String
   fatherName           String
   motherName           String?

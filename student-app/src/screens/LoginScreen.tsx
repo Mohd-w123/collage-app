@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
   KeyboardAvoidingView,
+  Modal,
   Platform,
   ScrollView,
   StyleSheet,
@@ -13,7 +14,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useStudentAuth } from '../context/AuthContext';
-import { studentApi } from '../lib/api';
+import { DEFAULT_API_URL, getApiUrl, setCustomApiUrl, studentApi } from '../lib/api';
 
 export function LoginScreen() {
   const { login } = useStudentAuth();
@@ -22,6 +23,20 @@ export function LoginScreen() {
   const [showPassword, setShowPassword] = useState(false);
   const [forgotMode, setForgotMode] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [showServerModal, setShowServerModal] = useState(false);
+  const [serverUrlInput, setServerUrlInput] = useState(DEFAULT_API_URL);
+
+  useEffect(() => {
+    getApiUrl().then(setServerUrlInput).catch(() => {});
+  }, []);
+
+  async function handleSaveServerUrl() {
+    await setCustomApiUrl(serverUrlInput);
+    const active = await getApiUrl();
+    setServerUrlInput(active);
+    setShowServerModal(false);
+    Alert.alert('Server Updated', `API URL set to:\n${active}`);
+  }
 
   async function handleLogin() {
     if (!identifier.trim() || !password) {
@@ -61,6 +76,13 @@ export function LoginScreen() {
     <KeyboardAvoidingView style={styles.root} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
         <View style={styles.hero}>
+          <TouchableOpacity
+            onPress={() => setShowServerModal(true)}
+            style={styles.gearBtn}
+            accessibilityLabel="Server API Settings"
+          >
+            <Ionicons name="settings-outline" size={18} color="#e0e7ff" />
+          </TouchableOpacity>
           <View style={styles.badge}>
             <Text style={styles.badgeText}>NI</Text>
           </View>
@@ -134,6 +156,35 @@ export function LoginScreen() {
           Self-registration is disabled. Contact your college office if your account is inactive.
         </Text>
       </ScrollView>
+
+      <Modal visible={showServerModal} transparent animationType="fade">
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalCard}>
+            <Text style={styles.cardTitle}>Backend API Server URL</Text>
+            <Text style={styles.cardHint}>
+              Use your Mac LAN IP on Wi-Fi (e.g. http://192.168.1.36:5000/api) or your live HTTPS API URL.
+            </Text>
+            <TextInput
+              value={serverUrlInput}
+              onChangeText={setServerUrlInput}
+              autoCapitalize="none"
+              autoCorrect={false}
+              style={styles.input}
+            />
+            <View style={styles.modalActions}>
+              <TouchableOpacity
+                onPress={() => setShowServerModal(false)}
+                style={styles.secondaryBtn}
+              >
+                <Text style={styles.secondaryBtnText}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity onPress={handleSaveServerUrl} style={styles.saveBtn}>
+                <Text style={styles.primaryBtnText}>Save URL</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </KeyboardAvoidingView>
   );
 }
@@ -147,6 +198,15 @@ const styles = StyleSheet.create({
     padding: 24,
     alignItems: 'center',
     marginBottom: 16,
+    position: 'relative',
+  },
+  gearBtn: {
+    position: 'absolute',
+    top: 14,
+    right: 14,
+    padding: 6,
+    borderRadius: 10,
+    backgroundColor: 'rgba(255,255,255,0.12)',
   },
   badge: {
     width: 52,
@@ -196,6 +256,38 @@ const styles = StyleSheet.create({
   eyeBtn: {
     paddingHorizontal: 12,
     paddingVertical: 10,
+  },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(15,23,42,0.55)',
+    justifyContent: 'center',
+    padding: 20,
+  },
+  modalCard: {
+    backgroundColor: '#fff',
+    borderRadius: 20,
+    padding: 20,
+    gap: 10,
+  },
+  modalActions: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    gap: 10,
+    marginTop: 8,
+  },
+  secondaryBtn: {
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#cbd5e1',
+  },
+  secondaryBtnText: { color: '#334155', fontWeight: '600', fontSize: 13 },
+  saveBtn: {
+    backgroundColor: '#1e3a8a',
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderRadius: 10,
   },
   primaryBtn: {
     backgroundColor: '#1e3a8a',

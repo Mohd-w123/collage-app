@@ -13,7 +13,9 @@ interface StudentRow {
   email: string;
   studentMobile: string;
   studyYear: number;
-  accountStatus: 'ACTIVE' | 'INACTIVE';
+  accountStatus: 'ACTIVE' | 'INACTIVE' | 'DROPOUT';
+  dropoutReason?: string | null;
+  droppedOutAt?: string | null;
   pendingFee: number;
   docStats: { approved: number; pending: number; rejected: number };
   college: { id: string; code: string; name: string };
@@ -52,6 +54,13 @@ export function StudentsPage() {
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [showAddModal, setShowAddModal] = useState(Boolean(prefill));
   const [selectedStudentId, setSelectedStudentId] = useState<string | null>(null);
+  const [statusModal, setStatusModal] = useState<{
+    student: StudentRow;
+    accountStatus: 'ACTIVE' | 'INACTIVE' | 'DROPOUT';
+    reason: string;
+    notifyStudent: boolean;
+  } | null>(null);
+  const [statusSubmitting, setStatusSubmitting] = useState(false);
   const [banner, setBanner] = useState('');
   const [error, setError] = useState('');
 
@@ -159,10 +168,45 @@ export function StudentsPage() {
     }
   }
 
-  async function toggleStatus(s: StudentRow) {
-    const next = s.accountStatus === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE';
-    await api.patch(`/admin/students/${s.id}/status`, { accountStatus: next });
-    await loadStudents();
+  function openStatusModal(s: StudentRow) {
+    setError('');
+    setStatusModal({
+      student: s,
+      accountStatus: s.accountStatus === 'ACTIVE' ? 'DROPOUT' : 'ACTIVE',
+      reason: s.accountStatus === 'ACTIVE' ? '' : s.dropoutReason || '',
+      notifyStudent: true,
+    });
+  }
+
+  async function handleStatusSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!statusModal) return;
+    const trimmedReason = statusModal.reason.trim();
+    if (statusModal.accountStatus !== 'ACTIVE' && !trimmedReason) {
+      setError(`Please enter a reason before marking ${statusModal.student.studentName} as ${statusModal.accountStatus}.`);
+      return;
+    }
+
+    setStatusSubmitting(true);
+    setError('');
+    setBanner('');
+    try {
+      const res = await api.patch<{ notificationMessage?: string }>(
+        `/admin/students/${statusModal.student.id}/status`,
+        {
+          accountStatus: statusModal.accountStatus,
+          ...(statusModal.accountStatus !== 'ACTIVE' ? { reason: trimmedReason } : {}),
+          notifyStudent: statusModal.notifyStudent,
+        },
+      );
+      setBanner(res.notificationMessage || `Student status updated to ${statusModal.accountStatus}.`);
+      setStatusModal(null);
+      await loadStudents();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to update student status');
+    } finally {
+      setStatusSubmitting(false);
+    }
   }
 
   async function triggerResetEmail(s: StudentRow) {
@@ -270,7 +314,19 @@ export function StudentsPage() {
             </div>
             <div>
               <label className="font-semibold text-slate-600">Student Mobile*</label>
-              <input required value={form.studentMobile} onChange={(e) => setForm({ ...form, studentMobile: e.target.value })} className="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300" />
+              <input required minLength={10} maxLength={15} value={form.studentMobile} onChange={(e) => setForm({ ...form, studentMobile: e.target.value })} className="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300" />
+            </div>
+            <div>
+              <label className="font-semibold text-slate-600">Guardian Mobile</label>
+              <input
+                type="tel"
+                minLength={10}
+                maxLength={15}
+                placeholder="Parent / Guardian phone"
+                value={form.guardianMobile}
+                onChange={(e) => setForm({ ...form, guardianMobile: e.target.value })}
+                className="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300"
+              />
             </div>
             <div>
               <label className="font-semibold text-slate-600">Aadhar (12 Digits)*</label>
@@ -290,7 +346,7 @@ export function StudentsPage() {
               <input type="number" value={form.customFeeOverride} onChange={(e) => setForm({ ...form, customFeeOverride: e.target.value })} placeholder="Use default structure" className="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300" />
             </div>
 
-            <div>
+            <div className="md:col-start-1">
               <label className="font-semibold text-slate-600">Referred By (Existing Student)</label>
               <StudentSearchSelect
                 value={form.referrerStudentId}
@@ -333,6 +389,7 @@ export function StudentsPage() {
           <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="px-3 py-2 rounded-xl border border-slate-300">
             <option value="ALL">All Statuses</option>
             <option value="ACTIVE">Active Only</option>
+            <option value="DROPOUT">Dropout Only</option>
             <option value="INACTIVE">Inactive Only</option>
           </select>
         </div>
@@ -360,6 +417,11 @@ export function StudentsPage() {
                       {s.studentName}
                     </button>
                     <div className="font-mono text-slate-500">{s.registrationNo} · {s.email}</div>
+                    {s.accountStatus !== 'ACTIVE' && s.dropoutReason && (
+                      <div className="mt-1 inline-block px-2 py-0.5 rounded bg-rose-50 border border-rose-200 text-rose-700 text-[11px]">
+                        {s.accountStatus}: {s.dropoutReason}
+                      </div>
+                    )}
                   </td>
                   <td className="py-3 px-3">
                     <div className="font-medium text-slate-800">{s.college.code} · {s.course.name}</div>
@@ -376,12 +438,14 @@ export function StudentsPage() {
                       <Eye className="w-3.5 h-3.5" /> View
                     </button>
                     <button
-                      onClick={() => toggleStatus(s)}
-                      className={`px-2.5 py-1 rounded-lg border font-medium ${
-                        s.accountStatus === 'ACTIVE'
+                      onClick={() => openStatusModal(s)}
+                      title={s.accountStatus === 'ACTIVE' ? 'Mark Dropout / Deactivate' : 'Manage Status / Reactivate'}
+                      className={`px-2.5 py-1 rounded-lg border font-medium ${s.accountStatus === 'ACTIVE'
                           ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
-                          : 'border-rose-200 bg-rose-50 text-rose-700'
-                      }`}
+                          : s.accountStatus === 'DROPOUT'
+                            ? 'border-rose-200 bg-rose-50 text-rose-700'
+                            : 'border-amber-200 bg-amber-50 text-amber-700'
+                        }`}
                     >
                       {s.accountStatus}
                     </button>
@@ -400,6 +464,121 @@ export function StudentsPage() {
       </div>
 
       <StudentDetailModal studentId={selectedStudentId} onClose={() => setSelectedStudentId(null)} />
-    </div>
+
+      {
+        statusModal && (
+          <div
+            className="fixed inset-0 bg-slate-900/50 flex items-center justify-center p-4 z-50"
+            onClick={() => !statusSubmitting && setStatusModal(null)}
+          >
+            <form
+              onSubmit={handleStatusSubmit}
+              onClick={(e) => e.stopPropagation()}
+              className="bg-white rounded-2xl max-w-md w-full p-5 space-y-4 shadow-xl text-xs"
+            >
+              <div className="flex justify-between items-start gap-2">
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">
+                    {statusModal.student.accountStatus === 'ACTIVE'
+                      ? 'Mark Student Dropout / Deactivate'
+                      : 'Update Student Account Status'}
+                  </h3>
+                  <p className="text-slate-500 mt-0.5">
+                    {statusModal.student.studentName} · <span className="font-mono">{statusModal.student.registrationNo}</span>
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={statusSubmitting}
+                  onClick={() => setStatusModal(null)}
+                  className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200"
+                >
+                  Close
+                </button>
+              </div>
+
+              {statusModal.student.accountStatus !== 'ACTIVE' && statusModal.student.dropoutReason && (
+                <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-800">
+                  <span className="font-semibold">Current ({statusModal.student.accountStatus}): </span>
+                  {statusModal.student.dropoutReason}
+                </div>
+              )}
+
+              <div>
+                <label className="font-semibold text-slate-600">Account Status*</label>
+                <select
+                  value={statusModal.accountStatus}
+                  onChange={(e) =>
+                    setStatusModal({
+                      ...statusModal,
+                      accountStatus: e.target.value as 'ACTIVE' | 'INACTIVE' | 'DROPOUT',
+                    })
+                  }
+                  className="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300"
+                >
+                  <option value="DROPOUT">DROPOUT (Student Dropped Out)</option>
+                  <option value="INACTIVE">INACTIVE (Portal Temporarily Disabled)</option>
+                  {statusModal.student.accountStatus !== 'ACTIVE' && <option value="ACTIVE">ACTIVE (Reactivate Student)</option>}
+                </select>
+              </div>
+
+              {statusModal.accountStatus !== 'ACTIVE' && (
+                <div>
+                  <label className="font-semibold text-slate-600">
+                    {statusModal.accountStatus === 'DROPOUT' ? 'Dropout Reason*' : 'Deactivation Reason*'}
+                  </label>
+                  <textarea
+                    required
+                    rows={3}
+                    maxLength={500}
+                    value={statusModal.reason}
+                    onChange={(e) => setStatusModal({ ...statusModal, reason: e.target.value })}
+                    placeholder="Enter reason (e.g., Discontinued course, transferred to another institute, fee non-payment)..."
+                    className="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300"
+                  />
+                </div>
+              )}
+
+              <label className="flex items-start gap-2 text-slate-700">
+                <input
+                  type="checkbox"
+                  checked={statusModal.notifyStudent}
+                  onChange={(e) => setStatusModal({ ...statusModal, notifyStudent: e.target.checked })}
+                  className="mt-0.5"
+                />
+                <span>
+                  Notify student by email (<span className="font-mono">{statusModal.student.email}</span>) with status and reason
+                </span>
+              </label>
+
+              <div className="flex justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  disabled={statusSubmitting}
+                  onClick={() => setStatusModal(null)}
+                  className="px-3 py-2 rounded-xl border border-slate-200 hover:bg-slate-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={statusSubmitting}
+                  className={`px-4 py-2 rounded-xl text-white font-semibold ${statusModal.accountStatus === 'ACTIVE' ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-rose-600 hover:bg-rose-700'
+                    }`}
+                >
+                  {statusSubmitting
+                    ? 'Saving...'
+                    : statusModal.accountStatus === 'DROPOUT'
+                      ? 'Confirm Dropout'
+                      : statusModal.accountStatus === 'INACTIVE'
+                        ? 'Deactivate Student'
+                        : 'Reactivate Student'}
+                </button>
+              </div>
+            </form>
+          </div>
+        )
+      }
+    </div >
   );
 }

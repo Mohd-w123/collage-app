@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Alert, RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import * as DocumentPicker from 'expo-document-picker';
 import * as ImagePicker from 'expo-image-picker';
-import { API_URL, getStudentToken, studentApi } from '../lib/api';
+import { studentApi } from '../lib/api';
 
 export function DocumentsScreen() {
   const [checklist, setChecklist] = useState<any[]>([]);
@@ -23,19 +23,10 @@ export function DocumentsScreen() {
   }, [load]);
 
   async function uploadFile(documentTypeId: string, uri: string, name: string, mimeType: string) {
-    const token = await getStudentToken();
     const formData = new FormData();
     formData.append('file', { uri, name, type: mimeType } as unknown as Blob);
 
-    const res = await fetch(`${API_URL}/student/documents/${documentTypeId}/upload`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${token}` },
-      body: formData,
-    });
-    const data = await res.json();
-    if (!res.ok) {
-      throw new Error(data.error || 'Upload failed');
-    }
+    await studentApi.post(`/student/documents/${documentTypeId}/upload`, formData);
     Alert.alert('Uploaded', 'Document submitted for admin verification.');
     await load();
   }
