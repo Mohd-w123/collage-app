@@ -1,11 +1,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import PDFDocument from 'pdfkit';
 import { saveStoredFile } from './storage.js';
 
 const LOGO_CANDIDATES = [
-  path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../assets/logo.png'),
+  path.resolve(__dirname, '../../assets/logo.png'),
   path.resolve(process.cwd(), 'assets/logo.png'),
   path.resolve(process.cwd(), 'backend/assets/logo.png'),
 ];
