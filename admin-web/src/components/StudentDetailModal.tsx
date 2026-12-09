@@ -63,7 +63,10 @@ export function StudentDetailModal({ studentId, onClose }: StudentDetailModalPro
               <div>
                 <h3 className="text-base font-bold text-slate-900">{data.student.studentName}</h3>
                 <p className="text-xs text-slate-500 font-mono">
-                  {data.student.registrationNo} · {data.student.college.name}
+                  {data.student.registrationNo}
+                  {data.student.enrollmentNo ? ` · Enrollment: ${data.student.enrollmentNo}` : ''}
+                  {' · '}
+                  {data.student.college.name}
                 </p>
                 <p className="text-xs text-slate-500 mt-0.5">
                   Student Mobile: <span className="font-mono text-slate-700">{data.student.studentMobile}</span>

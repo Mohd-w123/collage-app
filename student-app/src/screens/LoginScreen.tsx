@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  Image,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -27,7 +28,7 @@ export function LoginScreen() {
   const [serverUrlInput, setServerUrlInput] = useState(DEFAULT_API_URL);
 
   useEffect(() => {
-    getApiUrl().then(setServerUrlInput).catch(() => {});
+    getApiUrl().then(setServerUrlInput).catch(() => { });
   }, []);
 
   async function handleSaveServerUrl() {
@@ -83,8 +84,8 @@ export function LoginScreen() {
           >
             <Ionicons name="settings-outline" size={18} color="#e0e7ff" />
           </TouchableOpacity>
-          <View style={styles.badge}>
-            <Text style={styles.badgeText}>NI</Text>
+          <View style={styles.logoWrap}>
+            <Image source={require('../../assets/logo.png')} style={styles.logo} resizeMode="contain" />
           </View>
           <Text style={styles.heroTitle}>New Indian Campus</Text>
           <Text style={styles.heroSub}>Official Student Portal</Text>
@@ -208,16 +209,17 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     backgroundColor: 'rgba(255,255,255,0.12)',
   },
-  badge: {
-    width: 52,
-    height: 52,
-    borderRadius: 16,
-    backgroundColor: 'rgba(255,255,255,0.18)',
+  logoWrap: {
+    width: 82,
+    height: 82,
+    borderRadius: 41,
+    backgroundColor: '#ffffff',
+    padding: 4,
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: 10,
   },
-  badgeText: { color: '#fff', fontWeight: '800', fontSize: 18 },
+  logo: { width: '100%', height: '100%', borderRadius: 37 },
   heroTitle: { color: '#fff', fontSize: 20, fontWeight: '700' },
   heroSub: { color: '#c7d2fe', fontSize: 12, marginTop: 4 },
   card: {

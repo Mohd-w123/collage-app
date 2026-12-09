@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Image, RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useStudentAuth } from '../context/AuthContext';
 import { studentApi } from '../lib/api';
 
@@ -68,6 +68,9 @@ export function DashboardScreen({ navigation }: { navigation: { navigate: (name:
       {/* Hero Student & Pending Fee Card */}
       <View style={styles.heroCard}>
         <View style={styles.rowBetween}>
+          <View style={styles.heroLogoWrap}>
+            <Image source={require('../../assets/logo.png')} style={styles.heroLogo} resizeMode="contain" />
+          </View>
           <View style={{ flex: 1 }}>
             <Text style={styles.heroCollege}>{data.profile.college.name}</Text>
             <Text style={styles.heroName}>{data.profile.studentName}</Text>
@@ -148,6 +151,16 @@ const styles = StyleSheet.create({
   muted: { color: '#64748b', fontSize: 12 },
   rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 10 },
   heroCard: { backgroundColor: '#1e3a8a', borderRadius: 20, padding: 18, gap: 14 },
+  heroLogoWrap: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: '#ffffff',
+    padding: 2,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  heroLogo: { width: '100%', height: '100%', borderRadius: 20 },
   heroCollege: { color: '#c7d2fe', fontSize: 12 },
   heroName: { color: '#fff', fontSize: 19, fontWeight: '700', marginTop: 2 },
   heroMeta: { color: '#e0e7ff', fontSize: 12, marginTop: 2 },

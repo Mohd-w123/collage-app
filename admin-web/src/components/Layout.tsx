@@ -50,9 +50,16 @@ export function Layout({ children }: { children: React.ReactNode }) {
       <aside className="w-full lg:w-72 bg-white border-r border-slate-200 p-4 flex flex-col justify-between gap-4 shrink-0">
         <div className="space-y-4">
           <div className="p-3.5 rounded-2xl brand-grad text-white space-y-2.5 shadow-sm">
-            <div className="flex items-center justify-between">
-              <div className="font-bold text-sm">New Indian Campus</div>
-              <span className="px-2 py-0.5 rounded-full bg-white/20 text-[11px] font-semibold">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <img
+                  src="/logo.png"
+                  alt="New Indian Group of Institutions"
+                  className="w-9 h-9 rounded-full bg-white p-0.5 object-contain shrink-0"
+                />
+                <div className="font-bold text-sm truncate">New Indian Campus</div>
+              </div>
+              <span className="px-2 py-0.5 rounded-full bg-white/20 text-[11px] font-semibold shrink-0">
                 {admin?.role === 'SUPER_ADMIN' ? 'SUPER ADMIN' : 'STAFF'}
               </span>
             </div>

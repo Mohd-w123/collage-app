@@ -1,7 +1,14 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import PDFDocument from 'pdfkit';
 import { env } from '../config/env.js';
+
+const LOGO_CANDIDATES = [
+  path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../assets/logo.png'),
+  path.resolve(process.cwd(), 'assets/logo.png'),
+];
+const RECEIPT_LOGO_PATH = LOGO_CANDIDATES.find((p) => fs.existsSync(p));
 
 export interface GenerateReceiptPdfParams {
   receiptNo: string;
@@ -33,8 +40,15 @@ export async function generateReceiptPdf(params: GenerateReceiptPdfParams): Prom
 
     // Header banner
     doc.rect(50, 45, 495, 70).fill('#1e3a8a');
-    doc.fillColor('#ffffff').fontSize(17).font('Helvetica-Bold').text(params.collegeName, 65, 60);
-    doc.fontSize(10).font('Helvetica').text(`${params.collegeCity} | Official Fee Payment Receipt`, 65, 84);
+    if (RECEIPT_LOGO_PATH) {
+      doc.circle(86, 80, 24).fill('#ffffff');
+      doc.image(RECEIPT_LOGO_PATH, 64, 58, { fit: [44, 44], align: 'center', valign: 'center' });
+      doc.fillColor('#ffffff').fontSize(16).font('Helvetica-Bold').text(params.collegeName, 120, 58, { width: 415 });
+      doc.fontSize(10).font('Helvetica').text(`${params.collegeCity} | Official Fee Payment Receipt`, 120, 84, { width: 415 });
+    } else {
+      doc.fillColor('#ffffff').fontSize(17).font('Helvetica-Bold').text(params.collegeName, 65, 60);
+      doc.fontSize(10).font('Helvetica').text(`${params.collegeCity} | Official Fee Payment Receipt`, 65, 84);
+    }
 
     doc.fillColor('#0f172a').moveDown(3);
     const topY = 135;

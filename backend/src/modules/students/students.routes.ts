@@ -34,6 +34,7 @@ adminStudentsRouter.get('/', requireAdmin, async (req, res, next) => {
           ? {
             OR: [
               { registrationNo: { contains: search, mode: 'insensitive' } },
+              { enrollmentNo: { contains: search, mode: 'insensitive' } },
               { studentName: { contains: search, mode: 'insensitive' } },
               { email: { contains: search, mode: 'insensitive' } },
               { studentMobile: { contains: search, mode: 'insensitive' } },
@@ -123,6 +124,7 @@ const createStudentSchema = z.object({
   sessionId: z.string().min(1),
   studyYear: z.coerce.number().int().min(1).max(6).default(1),
   registrationNo: z.string().min(3).optional(),
+  enrollmentNo: z.string().optional(),
   email: z.string().email(),
   initialPassword: z.string().min(6).optional(),
   sendSetPasswordEmail: z.boolean().default(true),
@@ -199,6 +201,7 @@ adminStudentsRouter.post('/', requireAdmin, async (req, res, next) => {
           sessionId: session.id,
           studyYear: body.studyYear,
           registrationNo: regNo,
+          enrollmentNo: body.enrollmentNo?.trim() || null,
           email: body.email.toLowerCase().trim(),
           passwordHash,
           mustChangePassword: !body.initialPassword,
@@ -355,6 +358,7 @@ adminStudentsRouter.patch('/:id', requireAdmin, async (req, res, next) => {
         studentMobile: z.string().min(10).max(15).optional(),
         guardianMobile: z.string().optional(),
         abcApaarId: z.string().optional(),
+        enrollmentNo: z.string().optional(),
         address: z.string().optional(),
         studyYear: z.coerce.number().int().min(1).max(6).optional(),
       })
@@ -370,6 +374,7 @@ adminStudentsRouter.patch('/:id', requireAdmin, async (req, res, next) => {
         ...(body.studentMobile ? { studentMobile: body.studentMobile.trim() } : {}),
         ...(body.guardianMobile !== undefined ? { guardianMobile: body.guardianMobile.trim() || null } : {}),
         ...(body.abcApaarId !== undefined ? { abcApaarId: body.abcApaarId.trim() || null } : {}),
+        ...(body.enrollmentNo !== undefined ? { enrollmentNo: body.enrollmentNo.trim() || null } : {}),
         ...(body.address !== undefined ? { address: body.address.trim() || null } : {}),
         ...(body.studyYear ? { studyYear: body.studyYear } : {}),
       },

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Lock, Mail, GraduationCap, Eye, EyeOff } from 'lucide-react';
+import { Lock, Mail, Eye, EyeOff } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 
 export function LoginPage() {
@@ -27,9 +27,11 @@ export function LoginPage() {
     <div className="min-h-screen bg-slate-100 flex items-center justify-center p-4">
       <div className="w-full max-w-md bg-white rounded-2xl shadow-xl border border-slate-200 overflow-hidden">
         <div className="brand-grad p-6 text-white text-center space-y-2">
-          <div className="w-12 h-12 mx-auto rounded-xl bg-white/15 flex items-center justify-center">
-            <GraduationCap className="w-7 h-7" />
-          </div>
+          <img
+            src="/logo.png"
+            alt="New Indian Group of Institutions"
+            className="w-16 h-16 mx-auto rounded-full bg-white p-1 object-contain shadow-sm"
+          />
           <h1 className="text-xl font-bold">New Indian Group of Colleges</h1>
           <p className="text-xs text-indigo-100">Admin Control Panel · 6 Institutes Management</p>
         </div>

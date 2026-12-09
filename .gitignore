@@ -11,3 +11,4 @@ student-app/android/
 student-app/ios/
 *.apk
 *.tsbuildinfo
+~$*

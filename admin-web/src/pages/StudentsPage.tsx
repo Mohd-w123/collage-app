@@ -9,6 +9,7 @@ import { StudentDetailModal } from '../components/StudentDetailModal';
 interface StudentRow {
   id: string;
   registrationNo: string;
+  enrollmentNo?: string | null;
   studentName: string;
   email: string;
   studentMobile: string;
@@ -70,6 +71,7 @@ export function StudentsPage() {
     sessionId: prefill?.sessionId || '',
     studyYear: '1',
     registrationNo: '',
+    enrollmentNo: '',
     studentName: prefill?.studentName || '',
     fatherName: '',
     motherName: '',
@@ -131,6 +133,7 @@ export function StudentsPage() {
         sessionId: form.sessionId,
         studyYear: Number(form.studyYear),
         ...(form.registrationNo.trim() ? { registrationNo: form.registrationNo.trim() } : {}),
+        ...(form.enrollmentNo.trim() ? { enrollmentNo: form.enrollmentNo.trim() } : {}),
         studentName: form.studentName,
         fatherName: form.fatherName,
         motherName: form.motherName || undefined,
@@ -338,6 +341,10 @@ export function StudentsPage() {
               <input value={form.registrationNo} onChange={(e) => setForm({ ...form, registrationNo: e.target.value })} placeholder="Auto-generated" className="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300" />
             </div>
             <div>
+              <label className="font-semibold text-slate-600">Enrollment No (Optional)</label>
+              <input value={form.enrollmentNo} onChange={(e) => setForm({ ...form, enrollmentNo: e.target.value })} placeholder="University / Board Enrollment No" className="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300" />
+            </div>
+            <div>
               <label className="font-semibold text-slate-600">ABC / APAAR ID (If applicable)</label>
               <input value={form.abcApaarId} onChange={(e) => setForm({ ...form, abcApaarId: e.target.value })} className="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300" />
             </div>
@@ -382,7 +389,7 @@ export function StudentsPage() {
             <input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search Registration No, Name, Email, Mobile..."
+              placeholder="Search Registration No, Enrollment No, Name, Email, Mobile..."
               className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-300"
             />
           </div>
@@ -416,7 +423,12 @@ export function StudentsPage() {
                     >
                       {s.studentName}
                     </button>
-                    <div className="font-mono text-slate-500">{s.registrationNo} · {s.email}</div>
+                    <div className="font-mono text-slate-500">
+                      {s.registrationNo}
+                      {s.enrollmentNo ? ` · Enr: ${s.enrollmentNo}` : ''}
+                      {' · '}
+                      {s.email}
+                    </div>
                     {s.accountStatus !== 'ACTIVE' && s.dropoutReason && (
                       <div className="mt-1 inline-block px-2 py-0.5 rounded bg-rose-50 border border-rose-200 text-rose-700 text-[11px]">
                         {s.accountStatus}: {s.dropoutReason}

@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
 import { getPaymentGatewayAdapter } from '../src/modules/payments/gateway.adapter.js';
 import { formatInactiveStudentMessage } from '../src/middleware/auth.js';
+import { parsePaymentBreakup } from '../src/modules/excel/excel.routes.js';
 import { env } from '../src/config/env.js';
 
 const app = createApp();
@@ -69,5 +70,29 @@ describe('Backend API & Gateway Adapter Smoke Tests', () => {
     expect(formatInactiveStudentMessage('DROPOUT', 'Moved to another city')).toContain('Moved to another city');
     expect(formatInactiveStudentMessage('INACTIVE', 'Pending verification')).toContain('deactivated');
     expect(formatInactiveStudentMessage('INACTIVE', 'Pending verification')).toContain('Pending verification');
+  });
+
+  it('parses partial payment breakup syntax and validates totals', () => {
+    const ok = parsePaymentBreakup(
+      'REC-101:5000:CASH:10-07-2025 | REC-102:10000:UPI:12-08-2025 | REC-103:10000:BANK:15-09-2025',
+      25000,
+    );
+    expect(ok.errors).toEqual([]);
+    expect(ok.items).toHaveLength(3);
+    expect(ok.items[0]).toMatchObject({ receiptNo: 'REC-101', amount: 5000, mode: 'OFFLINE_CASH' });
+    expect(ok.items[1]).toMatchObject({ receiptNo: 'REC-102', amount: 10000, mode: 'UPI_GATEWAY' });
+    expect(ok.items[2]).toMatchObject({ receiptNo: 'REC-103', amount: 10000, mode: 'OFFLINE_BANK' });
+
+    const shortOk = parsePaymentBreakup('REC-101:5000 | REC-102:10000', 15000);
+    expect(shortOk.errors).toEqual([]);
+    expect(shortOk.items).toHaveLength(2);
+    expect(shortOk.items[0].mode).toBe('OFFLINE_CASH');
+
+    const mismatch = parsePaymentBreakup('REC-101:5000 | REC-102:10000', 25000);
+    expect(mismatch.errors[0]).toContain('does not match Previously_Paid_Amount');
+
+    const plain = parsePaymentBreakup('Paid at counter earlier', 25000);
+    expect(plain.errors).toEqual([]);
+    expect(plain.items).toEqual([]);
   });
 });

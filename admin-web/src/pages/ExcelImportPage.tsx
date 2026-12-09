@@ -58,9 +58,26 @@ export function ExcelImportPage() {
 
   return (
     <div className="space-y-5">
-      <div>
-        <h1 className="text-xl font-bold text-slate-900">Bulk Student Excel Import (.xlsx)</h1>
-        <p className="text-xs text-slate-500">Import existing students with historical paid/pending opening balances (never creates live payment transactions)</p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-bold text-slate-900">Bulk Student Excel Import (.xlsx)</h1>
+          <p className="text-xs text-slate-500">Import existing students with historical paid/pending opening balances (never creates live payment transactions)</p>
+        </div>
+        <a
+          href={authenticatedFileUrl('/admin/excel/template.xlsx')}
+          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-indigo-200 bg-indigo-50 text-indigo-700 text-xs font-semibold hover:bg-indigo-100"
+        >
+          <Download className="w-3.5 h-3.5" /> Download Template (.xlsx)
+        </a>
+      </div>
+
+      <div className="p-3 rounded-xl bg-indigo-50/70 border border-indigo-100 text-xs text-slate-700 space-y-1">
+        <div className="font-semibold text-indigo-900">Template Tips (Enrollment No &amp; Partial Receipt Breakup):</div>
+        <div>
+          Use <span className="font-mono bg-white px-1 rounded">Enrollment_No</span> for university/board enrollment numbers, and for partial previous payments list receipts in{' '}
+          <span className="font-mono bg-white px-1 rounded">Last_Payment_Reference</span> as{' '}
+          <span className="font-mono bg-white px-1 rounded">REC-101:5000:CASH:10-07-2025 | REC-102:10000:UPI:12-08-2025</span> (must sum to <span className="font-mono bg-white px-1 rounded">Previously_Paid_Amount</span>).
+        </div>
       </div>
 
       {error && <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs">{error}</div>}
@@ -112,14 +129,16 @@ export function ExcelImportPage() {
             <div className="max-h-60 overflow-y-auto text-xs border border-slate-200 rounded-xl">
               <table className="w-full text-left">
                 <thead className="bg-slate-50 text-slate-500">
-                  <tr><th className="p-2">Row</th><th className="p-2">Reg No</th><th className="p-2">Name</th><th className="p-2">Validation</th></tr>
+                  <tr><th className="p-2">Row</th><th className="p-2">Reg No</th><th className="p-2">Enrollment No</th><th className="p-2">Name</th><th className="p-2">Receipts</th><th className="p-2">Validation</th></tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {preview.rows.map((r: any) => (
                     <tr key={r.rowNumber}>
                       <td className="p-2">{r.rowNumber}</td>
                       <td className="p-2 font-mono">{r.registrationNo}</td>
+                      <td className="p-2 font-mono text-slate-500">{r.enrollmentNo || '—'}</td>
                       <td className="p-2">{r.studentName}</td>
+                      <td className="p-2">{r.receiptCount > 0 ? `${r.receiptCount} split` : 'Summary'}</td>
                       <td className="p-2">
                         {r.isValid ? (
                           r.isDuplicateInDb ? <span className="text-amber-600 font-semibold">Duplicate Reg No</span> : <span className="text-emerald-600 font-semibold">Valid</span>

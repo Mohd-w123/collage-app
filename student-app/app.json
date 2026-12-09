@@ -4,11 +4,21 @@
     "slug": "new-indian-campus",
     "version": "1.0.0",
     "orientation": "portrait",
+    "icon": "./assets/logo.png",
+    "splash": {
+      "image": "./assets/logo.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#ffffff"
+    },
     "scheme": "newindiancampus",
     "userInterfaceStyle": "light",
     "android": {
       "package": "in.edu.newindiancolleges.student",
-      "versionCode": 1
+      "versionCode": 1,
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#ffffff"
+      }
     },
     "ios": {
       "bundleIdentifier": "in.edu.newindiancolleges.student"

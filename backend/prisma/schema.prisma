@@ -209,6 +209,7 @@ model Student {
   session              AcademicSession @relation(fields: [sessionId], references: [id])
   studyYear            Int             @default(1)
   registrationNo       String          @unique
+  enrollmentNo         String?
   email                String          @unique
   passwordHash         String
   mustChangePassword   Boolean         @default(false)

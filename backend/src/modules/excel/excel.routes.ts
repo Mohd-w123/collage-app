@@ -11,11 +11,14 @@ import {
   DuplicateMode,
   LedgerDirection,
   LedgerEntryType,
+  PaymentMode,
   ReferralStatus,
 } from '@prisma/client';
 import { prisma } from '../../config/prisma.js';
 import { AppError } from '../../app.js';
 import { requireAdmin, resolveScopedCollegeId } from '../../middleware/auth.js';
+import { generateReceiptPdf } from '../../utils/receipt-pdf.js';
+import { buildStudentBulkImportWorkbook } from './excel-template.js';
 
 export const excelRouter = Router();
 
@@ -30,6 +33,9 @@ function extractCellValue(cell: ExcelJS.Cell): string {
   if (typeof v === 'object') {
     if ('result' in v && v.result !== undefined && v.result !== null) {
       return String(v.result).trim();
+    }
+    if ('formula' in v) {
+      return '';
     }
     if ('text' in v && v.text !== undefined) {
       return String(v.text).trim();
@@ -65,6 +71,117 @@ function parseNumber(val: string, fallback = 0): number {
   return Number.isFinite(n) ? n : NaN;
 }
 
+export interface BreakupReceiptItem {
+  receiptNo: string;
+  amount: number;
+  mode: PaymentMode;
+  issuedAt: Date;
+}
+
+function parsePaymentModeToken(raw: string): PaymentMode | null {
+  const s = raw.trim().toUpperCase();
+  if (!s || s === 'CASH' || s === 'OFFLINE_CASH') return PaymentMode.OFFLINE_CASH;
+  if (s === 'BANK' || s === 'NEFT' || s === 'RTGS' || s === 'IMPS' || s === 'CHEQUE' || s === 'DD' || s === 'OFFLINE_BANK') {
+    return PaymentMode.OFFLINE_BANK;
+  }
+  if (s === 'UPI' || s === 'ONLINE' || s === 'UPI_GATEWAY') return PaymentMode.UPI_GATEWAY;
+  return null;
+}
+
+function parseReceiptDateToken(raw: string): Date | null {
+  const s = raw.trim();
+  if (!s) return new Date();
+
+  let yyyy: number;
+  let mm: number;
+  let dd: number;
+  const dmy = /^(\d{1,2})[-/](\d{1,2})[-/](\d{4})$/.exec(s);
+  const ymd = /^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/.exec(s);
+  if (dmy) {
+    dd = Number(dmy[1]);
+    mm = Number(dmy[2]);
+    yyyy = Number(dmy[3]);
+  } else if (ymd) {
+    yyyy = Number(ymd[1]);
+    mm = Number(ymd[2]);
+    dd = Number(ymd[3]);
+  } else {
+    return null;
+  }
+
+  if (mm < 1 || mm > 12 || dd < 1 || dd > 31) return null;
+  const d = new Date(Date.UTC(yyyy, mm - 1, dd, 12, 0, 0));
+  if (d.getUTCFullYear() !== yyyy || d.getUTCMonth() !== mm - 1 || d.getUTCDate() !== dd) return null;
+  return d;
+}
+
+/**
+ * Parses single-sheet partial payment breakup syntax in `Last_Payment_Reference`:
+ * e.g. `REC-101:5000:CASH:10-07-2025 | REC-102:10000:UPI:12-08-2025`.
+ * Plain text (no `:` or `|`) returns `items: []` so legacy single-entry import stays compatible.
+ */
+export function parsePaymentBreakup(
+  rawReference: string,
+  expectedPaidAmount: number,
+): { items: BreakupReceiptItem[]; errors: string[] } {
+  const trimmed = rawReference.trim();
+  if (!trimmed || (!trimmed.includes(':') && !trimmed.includes('|'))) {
+    return { items: [], errors: [] };
+  }
+
+  const parts = trimmed
+    .split('|')
+    .map((p) => p.trim())
+    .filter(Boolean);
+  const items: BreakupReceiptItem[] = [];
+  const errors: string[] = [];
+
+  for (const part of parts) {
+    const segs = part.split(':').map((s) => s.trim());
+    if (segs.length < 2 || segs.length > 4) {
+      errors.push(`Invalid breakup segment "${part}" (expected ReceiptNo:Amount[:Mode[:DD-MM-YYYY]])`);
+      continue;
+    }
+
+    const [receiptNo, amountRaw, modeRaw = '', dateRaw = ''] = segs;
+    if (!receiptNo) {
+      errors.push(`Missing receipt number in "${part}"`);
+      continue;
+    }
+
+    const amount = parseNumber(amountRaw, NaN);
+    if (Number.isNaN(amount) || amount <= 0) {
+      errors.push(`Invalid amount "${amountRaw}" for receipt "${receiptNo}"`);
+      continue;
+    }
+
+    const mode = parsePaymentModeToken(modeRaw);
+    if (!mode) {
+      errors.push(`Invalid payment mode "${modeRaw}" for receipt "${receiptNo}" (use CASH, BANK, or UPI)`);
+      continue;
+    }
+
+    const issuedAt = parseReceiptDateToken(dateRaw);
+    if (!issuedAt) {
+      errors.push(`Invalid date "${dateRaw}" for receipt "${receiptNo}" (use DD-MM-YYYY)`);
+      continue;
+    }
+
+    items.push({ receiptNo, amount, mode, issuedAt });
+  }
+
+  if (errors.length === 0 && items.length > 0) {
+    const sum = Math.round(items.reduce((acc, item) => acc + item.amount, 0) * 100) / 100;
+    if (expectedPaidAmount <= 0 || Math.abs(sum - expectedPaidAmount) > 1) {
+      errors.push(
+        `Receipt breakup sum (${sum}) does not match Previously_Paid_Amount (${expectedPaidAmount})`,
+      );
+    }
+  }
+
+  return { items, errors };
+}
+
 interface ParsedRow {
   rowNumber: number;
   collegeName: string;
@@ -73,6 +190,7 @@ interface ParsedRow {
   admissionTypeRaw: string;
   studyYear: number;
   registrationNo: string;
+  enrollmentNo: string;
   studentName: string;
   fatherName: string;
   motherName: string;
@@ -164,6 +282,7 @@ async function parseWorkbookRows(buffer: Buffer): Promise<{ rows: ParsedRow[]; h
       admissionTypeRaw: get(row, 'admission_type') || 'Regular 1st Year',
       studyYear: Number(get(row, 'current_study_year') || 1),
       registrationNo: reg.toUpperCase(),
+      enrollmentNo: get(row, 'enrollment_no'),
       studentName: name,
       fatherName: get(row, 'father_name'),
       motherName: get(row, 'mother_name'),
@@ -192,20 +311,23 @@ async function parseWorkbookRows(buffer: Buffer): Promise<{ rows: ParsedRow[]; h
 }
 
 async function validateRows(rows: ParsedRow[], scopedCollegeId?: string) {
-  const [colleges, courses, sessions, existingStudents] = await Promise.all([
+  const [colleges, courses, sessions, existingStudents, existingReceipts] = await Promise.all([
     prisma.college.findMany(),
     prisma.course.findMany(),
     prisma.academicSession.findMany(),
     prisma.student.findMany({ select: { id: true, registrationNo: true, email: true } }),
+    prisma.receipt.findMany({ select: { receiptNo: true } }),
   ]);
 
   const collegeByName = new Map(colleges.map((c) => [c.name.toLowerCase(), c]));
   const sessionByName = new Map(sessions.map((s) => [s.name.toLowerCase(), s]));
   const existingByReg = new Map(existingStudents.map((s) => [s.registrationNo.toUpperCase(), s]));
   const existingByEmail = new Map(existingStudents.map((s) => [s.email.toLowerCase(), s]));
+  const existingReceiptNos = new Set(existingReceipts.map((r) => r.receiptNo.toUpperCase()));
 
   const seenRegsInFile = new Set<string>();
   const seenEmailsInFile = new Set<string>();
+  const seenReceiptsInFile = new Set<string>();
 
   return rows.map((row) => {
     const errors: string[] = [];
@@ -281,11 +403,25 @@ async function validateRows(rows: ParsedRow[], scopedCollegeId?: string) {
       errors.push(`Email_ID "${row.email}" already belongs to another student`);
     }
 
+    const breakup = parsePaymentBreakup(row.lastPaymentReference, row.previouslyPaidAmount);
+    errors.push(...breakup.errors);
+    for (const rec of breakup.items) {
+      const upperRec = rec.receiptNo.toUpperCase();
+      if (seenReceiptsInFile.has(upperRec)) {
+        errors.push(`Duplicate receipt number "${rec.receiptNo}" within Excel file`);
+      }
+      seenReceiptsInFile.add(upperRec);
+      if (existingReceiptNos.has(upperRec)) {
+        errors.push(`Receipt number "${rec.receiptNo}" already exists in database`);
+      }
+    }
+
     return {
       row,
       college,
       course,
       session,
+      breakupReceipts: breakup.items,
       isDuplicateInDb: Boolean(existingReg),
       existingStudentId: existingReg?.id ?? null,
       errors,
@@ -311,11 +447,13 @@ excelRouter.post('/preview', requireAdmin, uploadExcel.single('file'), async (re
       rows: validated.map((v) => ({
         rowNumber: v.row.rowNumber,
         registrationNo: v.row.registrationNo,
+        enrollmentNo: v.row.enrollmentNo,
         studentName: v.row.studentName,
         collegeName: v.row.collegeName,
         courseName: v.row.courseName,
         email: v.row.email,
         pendingFeeAmount: v.row.pendingFeeAmount,
+        receiptCount: v.breakupReceipts.length,
         isDuplicateInDb: v.isDuplicateInDb,
         isValid: v.isValid,
         errors: v.errors,
@@ -381,6 +519,7 @@ excelRouter.post('/import', requireAdmin, uploadExcel.single('file'), async (req
             where: { id: item.existingStudentId },
             data: {
               studyYear: item.row.studyYear,
+              enrollmentNo: item.row.enrollmentNo || null,
               studentName: item.row.studentName,
               fatherName: item.row.fatherName,
               motherName: item.row.motherName || null,
@@ -406,6 +545,14 @@ excelRouter.post('/import', requireAdmin, uploadExcel.single('file'), async (req
         const tempPass = crypto.randomBytes(4).toString('hex') + 'A1!';
         const passwordHash = await bcrypt.hash(tempPass, 10);
 
+        const createdReceipts: Array<{
+          id: string;
+          receiptNo: string;
+          amount: number;
+          paymentMode: PaymentMode;
+          issuedAt: Date;
+        }> = [];
+
         await prisma.$transaction(async (tx) => {
           const student = await tx.student.create({
             data: {
@@ -414,6 +561,7 @@ excelRouter.post('/import', requireAdmin, uploadExcel.single('file'), async (req
               sessionId: item.session!.id,
               studyYear: item.row.studyYear,
               registrationNo: item.row.registrationNo,
+              enrollmentNo: item.row.enrollmentNo || null,
               email: item.row.email,
               passwordHash,
               mustChangePassword: true,
@@ -485,7 +633,45 @@ excelRouter.post('/import', requireAdmin, uploadExcel.single('file'), async (req
             });
           }
 
-          if (item.row.previouslyPaidAmount > 0) {
+          if (item.breakupReceipts.length > 0) {
+            for (const rec of item.breakupReceipts) {
+              const ledgerEntry = await tx.feeLedgerEntry.create({
+                data: {
+                  studentId: student.id,
+                  collegeId: item.college!.id,
+                  entryType: LedgerEntryType.OPENING_PAID,
+                  title: `Historical Paid Fee (${rec.receiptNo})`,
+                  amount: rec.amount,
+                  direction: LedgerDirection.CREDIT,
+                  isStudentVisible: true,
+                  isReceipted: true,
+                  referenceNote: `${rec.receiptNo} (${rec.mode})`,
+                  createdByAdminId: req.admin!.id,
+                  createdAt: rec.issuedAt,
+                },
+              });
+
+              const createdRec = await tx.receipt.create({
+                data: {
+                  receiptNo: rec.receiptNo,
+                  collegeId: item.college!.id,
+                  studentId: student.id,
+                  ledgerEntryId: ledgerEntry.id,
+                  amount: rec.amount,
+                  paymentMode: rec.mode,
+                  issuedAt: rec.issuedAt,
+                },
+              });
+
+              createdReceipts.push({
+                id: createdRec.id,
+                receiptNo: createdRec.receiptNo,
+                amount: rec.amount,
+                paymentMode: rec.mode,
+                issuedAt: rec.issuedAt,
+              });
+            }
+          } else if (item.row.previouslyPaidAmount > 0) {
             await tx.feeLedgerEntry.create({
               data: {
                 studentId: student.id,
@@ -540,6 +726,27 @@ excelRouter.post('/import', requireAdmin, uploadExcel.single('file'), async (req
           }
         });
 
+        for (const rec of createdReceipts) {
+          const pdfKey = await generateReceiptPdf({
+            receiptNo: rec.receiptNo,
+            collegeCode: item.college!.code,
+            collegeName: item.college!.name,
+            collegeCity: item.college!.city,
+            studentName: item.row.studentName,
+            registrationNo: item.row.registrationNo,
+            courseName: item.course!.name,
+            sessionName: item.session!.name,
+            amount: rec.amount,
+            paymentMode: rec.paymentMode,
+            gatewayPaymentId: 'Historical Import',
+            issuedAt: rec.issuedAt,
+          });
+          await prisma.receipt.update({
+            where: { id: rec.id },
+            data: { pdfFileKey: pdfKey },
+          });
+        }
+
         successCount++;
         generatedCredentials.push({
           registrationNo: item.row.registrationNo,
@@ -593,6 +800,19 @@ excelRouter.post('/import', requireAdmin, uploadExcel.single('file'), async (req
       reportRows,
       generatedCredentials,
     });
+  } catch (err) {
+    next(err);
+  }
+});
+
+excelRouter.get('/template.xlsx', requireAdmin, async (_req, res, next) => {
+  try {
+    const wb = buildStudentBulkImportWorkbook();
+
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', 'attachment; filename="student-bulk-import-template.xlsx"');
+    await wb.xlsx.write(res);
+    res.end();
   } catch (err) {
     next(err);
   }
