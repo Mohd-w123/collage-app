@@ -8,7 +8,13 @@
     "backend": {
       "root": "backend",
       "framework": "express",
-      "entrypoint": "src/server.ts"
+      "entrypoint": "src/server.ts",
+      "buildCommand": "npx prisma generate",
+      "functions": {
+        "src/server.ts": {
+          "includeFiles": "backend/assets/**"
+        }
+      }
     }
   },
   "rewrites": [
