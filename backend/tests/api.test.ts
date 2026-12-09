@@ -5,6 +5,7 @@ import { createApp } from '../src/app.js';
 import { getPaymentGatewayAdapter } from '../src/modules/payments/gateway.adapter.js';
 import { formatInactiveStudentMessage } from '../src/middleware/auth.js';
 import { parsePaymentBreakup } from '../src/modules/excel/excel.routes.js';
+import { renderReceiptPdfBuffer } from '../src/utils/receipt-pdf.js';
 import { env } from '../src/config/env.js';
 
 const app = createApp();
@@ -94,5 +95,23 @@ describe('Backend API & Gateway Adapter Smoke Tests', () => {
     const plain = parsePaymentBreakup('Paid at counter earlier', 25000);
     expect(plain.errors).toEqual([]);
     expect(plain.items).toEqual([]);
+  });
+
+  it('renders official receipt PDF buffer with logo in memory', async () => {
+    const pdfBuf = await renderReceiptPdfBuffer({
+      receiptNo: 'NIPC-TEST-0001',
+      collegeCode: 'NIPC',
+      collegeName: 'New Indian Polytechnic College Dundlod',
+      collegeCity: 'Dundlod',
+      studentName: 'Rahul Sharma',
+      registrationNo: 'NIPC-2025-EE-001',
+      courseName: 'Electrical Engineering',
+      sessionName: '2025-26',
+      amount: 5000,
+      paymentMode: 'OFFLINE_CASH',
+      issuedAt: new Date('2025-07-10T12:00:00Z'),
+    });
+    expect(pdfBuf.subarray(0, 4).toString('utf8')).toBe('%PDF');
+    expect(pdfBuf.length).toBeGreaterThan(1000);
   });
 });

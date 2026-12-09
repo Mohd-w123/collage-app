@@ -2,11 +2,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import PDFDocument from 'pdfkit';
-import { env } from '../config/env.js';
+import { saveStoredFile } from './storage.js';
 
 const LOGO_CANDIDATES = [
   path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../assets/logo.png'),
   path.resolve(process.cwd(), 'assets/logo.png'),
+  path.resolve(process.cwd(), 'backend/assets/logo.png'),
 ];
 const RECEIPT_LOGO_PATH = LOGO_CANDIDATES.find((p) => fs.existsSync(p));
 
@@ -25,18 +26,13 @@ export interface GenerateReceiptPdfParams {
   issuedAt: Date;
 }
 
-export async function generateReceiptPdf(params: GenerateReceiptPdfParams): Promise<string> {
-  const relDir = path.join('receipts', params.collegeCode);
-  const absDir = path.join(env.UPLOAD_DIR_ABS, relDir);
-  fs.mkdirSync(absDir, { recursive: true });
-
-  const fileKey = path.join(relDir, `${params.receiptNo}.pdf`);
-  const absPath = path.join(env.UPLOAD_DIR_ABS, fileKey);
-
-  await new Promise<void>((resolve, reject) => {
+export async function renderReceiptPdfBuffer(params: GenerateReceiptPdfParams): Promise<Buffer> {
+  return new Promise<Buffer>((resolve, reject) => {
     const doc = new PDFDocument({ size: 'A4', margin: 50 });
-    const stream = fs.createWriteStream(absPath);
-    doc.pipe(stream);
+    const chunks: Buffer[] = [];
+    doc.on('data', (chunk: Buffer) => chunks.push(chunk));
+    doc.on('end', () => resolve(Buffer.concat(chunks)));
+    doc.on('error', reject);
 
     // Header banner
     doc.rect(50, 45, 495, 70).fill('#1e3a8a');
@@ -85,9 +81,12 @@ export async function generateReceiptPdf(params: GenerateReceiptPdfParams): Prom
     );
 
     doc.end();
-    stream.on('finish', resolve);
-    stream.on('error', reject);
   });
+}
 
+export async function generateReceiptPdf(params: GenerateReceiptPdfParams): Promise<string> {
+  const fileKey = `receipts/${params.collegeCode}/${params.receiptNo}.pdf`;
+  const pdfBuffer = await renderReceiptPdfBuffer(params);
+  await saveStoredFile(fileKey, pdfBuffer, 'application/pdf');
   return fileKey;
 }

@@ -1,4 +1,3 @@
-import fs from 'node:fs';
 import express, { NextFunction, Request, Response } from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
@@ -6,6 +5,7 @@ import compression from 'compression';
 import morgan from 'morgan';
 import { ZodError } from 'zod';
 import { env } from './config/env.js';
+import { ensureLocalUploadDir } from './utils/storage.js';
 import { adminAuthRouter, studentAuthRouter } from './modules/auth/auth.routes.js';
 import { adminMastersRouter, studentMastersRouter } from './modules/masters/masters.routes.js';
 import { enquiriesRouter } from './modules/enquiries/enquiries.routes.js';
@@ -25,7 +25,7 @@ import {
 } from './modules/payments/payments.routes.js';
 import { adminReportsRouter, studentDashboardRouter } from './modules/reports/reports.routes.js';
 
-fs.mkdirSync(env.UPLOAD_DIR_ABS, { recursive: true });
+ensureLocalUploadDir();
 
 export class AppError extends Error {
   constructor(
@@ -40,6 +40,7 @@ export class AppError extends Error {
 
 export function createApp() {
   const app = express();
+  app.set('trust proxy', 1);
 
   app.use(helmet());
   app.use(

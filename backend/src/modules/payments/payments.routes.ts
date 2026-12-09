@@ -1,6 +1,4 @@
 import crypto from 'node:crypto';
-import fs from 'node:fs';
-import path from 'node:path';
 import { Router } from 'express';
 import jwt from 'jsonwebtoken';
 import { z } from 'zod';
@@ -11,7 +9,8 @@ import { AppError } from '../../app.js';
 import { requireStudent } from '../../middleware/auth.js';
 import { getStudentFeeSummary } from '../fees/fee-ledger.service.js';
 import { getPaymentGatewayAdapter } from './gateway.adapter.js';
-import { generateReceiptPdf } from '../../utils/receipt-pdf.js';
+import { generateReceiptPdf, renderReceiptPdfBuffer } from '../../utils/receipt-pdf.js';
+import { readStoredFile } from '../../utils/storage.js';
 import { toNum } from '../../utils/decimal.js';
 
 export const studentPaymentsRouter = Router();
@@ -403,8 +402,20 @@ sharedReceiptsRouter.get('/:id/pdf', async (req, res, next) => {
     if (!token) throw new AppError(401, 'Authentication token required');
 
     const decoded = jwt.verify(token, env.JWT_SECRET) as { sub: string; actor: string };
-    const receipt = await prisma.receipt.findUnique({ where: { id: String(req.params.id) } });
-    if (!receipt || !receipt.pdfFileKey) throw new AppError(404, 'Receipt PDF not found');
+    const receipt = await prisma.receipt.findUnique({
+      where: { id: String(req.params.id) },
+      include: {
+        college: true,
+        paymentTransaction: true,
+        student: {
+          include: {
+            course: true,
+            session: true,
+          },
+        },
+      },
+    });
+    if (!receipt) throw new AppError(404, 'Receipt not found');
 
     if (decoded.actor === 'STUDENT') {
       if (receipt.studentId !== decoded.sub) throw new AppError(403, 'Access denied');
@@ -418,14 +429,27 @@ sharedReceiptsRouter.get('/:id/pdf', async (req, res, next) => {
       throw new AppError(403, 'Unauthorized');
     }
 
-    const absPath = path.resolve(env.UPLOAD_DIR_ABS, receipt.pdfFileKey);
-    if (!absPath.startsWith(env.UPLOAD_DIR_ABS) || !fs.existsSync(absPath)) {
-      throw new AppError(404, 'Receipt file missing on disk');
+    let pdfBuffer = receipt.pdfFileKey ? await readStoredFile(receipt.pdfFileKey) : null;
+    if (!pdfBuffer) {
+      pdfBuffer = await renderReceiptPdfBuffer({
+        receiptNo: receipt.receiptNo,
+        collegeCode: receipt.college.code,
+        collegeName: receipt.college.name,
+        collegeCity: receipt.college.city,
+        studentName: receipt.student.studentName,
+        registrationNo: receipt.student.registrationNo,
+        courseName: receipt.student.course.name,
+        sessionName: receipt.student.session.name,
+        amount: toNum(receipt.amount),
+        paymentMode: receipt.paymentMode,
+        gatewayPaymentId: receipt.paymentTransaction?.gatewayPaymentId || 'College Office Counter',
+        issuedAt: receipt.issuedAt,
+      });
     }
 
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `inline; filename="${receipt.receiptNo}.pdf"`);
-    fs.createReadStream(absPath).pipe(res);
+    res.send(pdfBuffer);
   } catch (err) {
     if (err instanceof AppError) return next(err);
     next(new AppError(401, 'Invalid token'));

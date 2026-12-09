@@ -1,5 +1,3 @@
-import fs from 'node:fs';
-import path from 'node:path';
 import crypto from 'node:crypto';
 import { Router } from 'express';
 import multer from 'multer';
@@ -9,6 +7,7 @@ import { prisma } from '../../config/prisma.js';
 import { env } from '../../config/env.js';
 import { AppError } from '../../app.js';
 import { requireAdmin, requireStudent, resolveScopedCollegeId } from '../../middleware/auth.js';
+import { deleteStoredFile, readStoredFile, saveStoredFile } from '../../utils/storage.js';
 
 export const adminDocumentsRouter = Router();
 export const studentDocumentsRouter = Router();
@@ -130,20 +129,13 @@ studentDocumentsRouter.post('/:documentTypeId/upload', requireStudent, uploadDoc
       throw new AppError(409, 'Approved documents cannot be overwritten');
     }
 
-    const relDir = path.join('documents', student.college.code, student.id);
-    const absDir = path.join(env.UPLOAD_DIR_ABS, relDir);
-    fs.mkdirSync(absDir, { recursive: true });
-
     const fileName = `${crypto.randomUUID()}.${detected.ext}`;
-    const fileKey = path.join(relDir, fileName);
-    fs.writeFileSync(path.join(env.UPLOAD_DIR_ABS, fileKey), req.file.buffer);
+    const fileKey = `documents/${student.college.code}/${student.id}/${fileName}`;
+    await saveStoredFile(fileKey, req.file.buffer, detected.mime);
 
     // Delete old file if re-uploading
     if (existing?.fileKey) {
-      const oldPath = path.resolve(env.UPLOAD_DIR_ABS, existing.fileKey);
-      if (oldPath.startsWith(env.UPLOAD_DIR_ABS) && fs.existsSync(oldPath)) {
-        fs.unlinkSync(oldPath);
-      }
+      await deleteStoredFile(existing.fileKey);
     }
 
     const saved = await prisma.studentDocument.upsert({
@@ -291,14 +283,14 @@ sharedDocumentFileRouter.get('/:id/file', async (req, res, next) => {
       throw new AppError(403, 'Unauthorized actor');
     }
 
-    const absPath = path.resolve(env.UPLOAD_DIR_ABS, doc.fileKey);
-    if (!absPath.startsWith(env.UPLOAD_DIR_ABS) || !fs.existsSync(absPath)) {
-      throw new AppError(404, 'Stored file missing on disk');
+    const fileBuffer = await readStoredFile(doc.fileKey);
+    if (!fileBuffer) {
+      throw new AppError(404, 'Stored file not found');
     }
 
     res.setHeader('Content-Type', doc.mimeType || 'application/octet-stream');
     res.setHeader('Content-Disposition', `inline; filename="${doc.originalName || 'document'}"`);
-    fs.createReadStream(absPath).pipe(res);
+    res.send(fileBuffer);
   } catch (err) {
     if (err instanceof AppError) return next(err);
     next(new AppError(401, 'Invalid file access token'));

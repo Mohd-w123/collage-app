@@ -11,6 +11,9 @@ const envSchema = z.object({
   RESET_WEB_URL: z.string().url().default('http://localhost:5173/reset-password'),
   ADMIN_WEB_ORIGIN: z.string().default('http://localhost:5173'),
   UPLOAD_DIR: z.string().default('./storage/private-uploads'),
+  SUPABASE_URL: z.string().optional().default(''),
+  SUPABASE_SECRET_KEY: z.string().optional().default(''),
+  SUPABASE_BUCKET: z.string().default('student-uploads'),
   SMTP_HOST: z.string().optional().default(''),
   SMTP_PORT: z.coerce.number().default(587),
   SMTP_USER: z.string().optional().default(''),
@@ -29,4 +32,5 @@ if (!parsed.success) {
 export const env = {
   ...parsed.data,
   UPLOAD_DIR_ABS: path.resolve(process.cwd(), parsed.data.UPLOAD_DIR),
+  USE_SUPABASE_STORAGE: Boolean(parsed.data.SUPABASE_URL.trim() && parsed.data.SUPABASE_SECRET_KEY.trim()),
 };
