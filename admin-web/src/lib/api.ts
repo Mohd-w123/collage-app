@@ -1,5 +1,21 @@
 const API_BASE = '/api';
 
+type LoadingListener = (activeCount: number) => void;
+const loadingListeners = new Set<LoadingListener>();
+let activeRequestCount = 0;
+
+function notifyLoadingListeners() {
+  loadingListeners.forEach((listener) => listener(activeRequestCount));
+}
+
+export function subscribeApiLoading(listener: LoadingListener): () => void {
+  loadingListeners.add(listener);
+  listener(activeRequestCount);
+  return () => {
+    loadingListeners.delete(listener);
+  };
+}
+
 export function getAdminToken(): string | null {
   return localStorage.getItem('admin_token');
 }
@@ -10,21 +26,28 @@ export function setAdminToken(token: string | null) {
 }
 
 async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
-  const token = getAdminToken();
-  const headers = new Headers(options.headers);
-  if (token) headers.set('Authorization', `Bearer ${token}`);
-  if (!(options.body instanceof FormData) && !headers.has('Content-Type')) {
-    headers.set('Content-Type', 'application/json');
-  }
+  activeRequestCount += 1;
+  notifyLoadingListeners();
+  try {
+    const token = getAdminToken();
+    const headers = new Headers(options.headers);
+    if (token) headers.set('Authorization', `Bearer ${token}`);
+    if (!(options.body instanceof FormData) && !headers.has('Content-Type')) {
+      headers.set('Content-Type', 'application/json');
+    }
 
-  const res = await fetch(`${API_BASE}${path}`, { ...options, headers });
-  const text = await res.text();
-  const data = text ? JSON.parse(text) : {};
+    const res = await fetch(`${API_BASE}${path}`, { ...options, headers });
+    const text = await res.text();
+    const data = text ? JSON.parse(text) : {};
 
-  if (!res.ok) {
-    throw new Error(data.error || `Request failed (${res.status})`);
+    if (!res.ok) {
+      throw new Error(data.error || `Request failed (${res.status})`);
+    }
+    return data as T;
+  } finally {
+    activeRequestCount = Math.max(0, activeRequestCount - 1);
+    notifyLoadingListeners();
   }
-  return data as T;
 }
 
 export const api = {

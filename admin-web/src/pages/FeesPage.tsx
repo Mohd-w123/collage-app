@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { Loader2 } from 'lucide-react';
 import { api, authenticatedFileUrl } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import { StudentSearchSelect } from '../components/StudentSearchSelect';
@@ -11,11 +12,14 @@ export function FeesPage() {
   const [message, setMessage] = useState('');
   const [receiptId, setReceiptId] = useState<string | null>(null);
   const [error, setError] = useState('');
+  const [customSubmitting, setCustomSubmitting] = useState(false);
+  const [paySubmitting, setPaySubmitting] = useState(false);
 
   async function submitCustomCharge(e: React.FormEvent) {
     e.preventDefault();
     setError('');
     setMessage('');
+    setCustomSubmitting(true);
     try {
       await api.post('/admin/fees/custom-charge', {
         studentId: customForm.studentId,
@@ -33,6 +37,8 @@ export function FeesPage() {
       setRefreshKey((k) => k + 1);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to add charge');
+    } finally {
+      setCustomSubmitting(false);
     }
   }
 
@@ -41,6 +47,7 @@ export function FeesPage() {
     setError('');
     setMessage('');
     setReceiptId(null);
+    setPaySubmitting(true);
     try {
       const res = await api.post<{ receipt: { id: string; receiptNo: string; amount: number } }>('/admin/fees/offline-payment', {
         studentId: payForm.studentId,
@@ -54,6 +61,8 @@ export function FeesPage() {
       setRefreshKey((k) => k + 1);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to record payment');
+    } finally {
+      setPaySubmitting(false);
     }
   }
 
@@ -103,7 +112,14 @@ export function FeesPage() {
             <input type="checkbox" checked={customForm.isReceipted} onChange={(e) => setCustomForm({ ...customForm, isReceipted: e.target.checked })} />
             Receipted &amp; Visible in Student App (uncheck for Admin-only Back Form / Migration / GAP / ITI Exam fees)
           </label>
-          <button type="submit" className="w-full py-2.5 rounded-xl brand-grad text-white font-semibold">Add Fee Charge</button>
+          <button
+            type="submit"
+            disabled={customSubmitting}
+            className="w-full py-2.5 rounded-xl brand-grad text-white font-semibold disabled:opacity-60 inline-flex items-center justify-center gap-2"
+          >
+            {customSubmitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+            {customSubmitting ? 'Adding Fee Charge...' : 'Add Fee Charge'}
+          </button>
         </form>
 
         {/* Offline Counter Payment */}
@@ -137,7 +153,14 @@ export function FeesPage() {
             <label className="font-semibold text-slate-600">Reference Note</label>
             <input value={payForm.referenceNote} onChange={(e) => setPayForm({ ...payForm, referenceNote: e.target.value })} placeholder="Counter / DD / UTR ref" className="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300" />
           </div>
-          <button type="submit" className="w-full py-2.5 rounded-xl emerald-grad text-white font-semibold">Record Payment &amp; Issue PDF Receipt</button>
+          <button
+            type="submit"
+            disabled={paySubmitting}
+            className="w-full py-2.5 rounded-xl emerald-grad text-white font-semibold disabled:opacity-60 inline-flex items-center justify-center gap-2"
+          >
+            {paySubmitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+            {paySubmitting ? 'Recording Payment...' : 'Record Payment & Issue PDF Receipt'}
+          </button>
         </form>
       </div>
     </div>

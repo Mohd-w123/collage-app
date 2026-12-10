@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Lock, Mail, Eye, EyeOff } from 'lucide-react';
+import { Lock, Mail, Eye, EyeOff, Loader2 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 
 export function LoginPage() {
@@ -84,8 +84,9 @@ export function LoginPage() {
           <button
             type="submit"
             disabled={submitting}
-            className="w-full py-2.5 rounded-xl brand-grad text-white text-sm font-semibold shadow-sm hover:opacity-95 disabled:opacity-60"
+            className="w-full py-2.5 rounded-xl brand-grad text-white text-sm font-semibold shadow-sm hover:opacity-95 disabled:opacity-60 inline-flex items-center justify-center gap-2"
           >
+            {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
             {submitting ? 'Signing in...' : 'Sign In to Admin Panel'}
           </button>
 

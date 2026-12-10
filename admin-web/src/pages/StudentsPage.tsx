@@ -5,6 +5,7 @@ import { api } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import { StudentSearchSelect } from '../components/StudentSearchSelect';
 import { StudentDetailModal } from '../components/StudentDetailModal';
+import { InlineLoader, PageLoader } from '../components/Loader';
 
 interface StudentRow {
   id: string;
@@ -62,6 +63,7 @@ export function StudentsPage() {
     notifyStudent: boolean;
   } | null>(null);
   const [statusSubmitting, setStatusSubmitting] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [banner, setBanner] = useState('');
   const [error, setError] = useState('');
 
@@ -93,12 +95,17 @@ export function StudentsPage() {
   });
 
   async function loadStudents() {
-    const params = new URLSearchParams();
-    if (selectedCollegeId && selectedCollegeId !== 'ALL') params.set('collegeId', selectedCollegeId);
-    if (statusFilter !== 'ALL') params.set('accountStatus', statusFilter);
-    if (search.trim()) params.set('search', search.trim());
-    const res = await api.get<{ students: StudentRow[] }>(`/admin/students?${params.toString()}`);
-    setStudents(res.students);
+    setLoading(true);
+    try {
+      const params = new URLSearchParams();
+      if (selectedCollegeId && selectedCollegeId !== 'ALL') params.set('collegeId', selectedCollegeId);
+      if (statusFilter !== 'ALL') params.set('accountStatus', statusFilter);
+      if (search.trim()) params.set('search', search.trim());
+      const res = await api.get<{ students: StudentRow[] }>(`/admin/students?${params.toString()}`);
+      setStudents(res.students);
+    } finally {
+      setLoading(false);
+    }
   }
 
   useEffect(() => {
@@ -399,79 +406,84 @@ export function StudentsPage() {
             <option value="DROPOUT">Dropout Only</option>
             <option value="INACTIVE">Inactive Only</option>
           </select>
+          {loading && students.length > 0 && <InlineLoader label="Updating..." className="px-2" />}
         </div>
 
         <div className="overflow-x-auto">
-          <table className="w-full text-xs text-left">
-            <thead>
-              <tr className="border-b border-slate-200 text-slate-500">
-                <th className="py-2.5 pr-3">Student &amp; Reg No</th>
-                <th className="py-2.5 px-3">Institute &amp; Course</th>
-                <th className="py-2.5 px-3">Pending Fee</th>
-                <th className="py-2.5 px-3">Docs Status</th>
-                <th className="py-2.5 pl-3">Account Controls</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {students.map((s) => (
-                <tr key={s.id} className="hover:bg-slate-50">
-                  <td className="py-3 pr-3">
-                    <button
-                      type="button"
-                      onClick={() => openDetails(s.id)}
-                      className="font-semibold text-indigo-700 hover:underline text-left"
-                    >
-                      {s.studentName}
-                    </button>
-                    <div className="font-mono text-slate-500">
-                      {s.registrationNo}
-                      {s.enrollmentNo ? ` · Enr: ${s.enrollmentNo}` : ''}
-                      {' · '}
-                      {s.email}
-                    </div>
-                    {s.accountStatus !== 'ACTIVE' && s.dropoutReason && (
-                      <div className="mt-1 inline-block px-2 py-0.5 rounded bg-rose-50 border border-rose-200 text-rose-700 text-[11px]">
-                        {s.accountStatus}: {s.dropoutReason}
-                      </div>
-                    )}
-                  </td>
-                  <td className="py-3 px-3">
-                    <div className="font-medium text-slate-800">{s.college.code} · {s.course.name}</div>
-                    <div className="text-slate-500">{s.session.name} · Year {s.studyYear}</div>
-                  </td>
-                  <td className="py-3 px-3 font-bold text-slate-900">₹{s.pendingFee.toLocaleString('en-IN')}</td>
-                  <td className="py-3 px-3">
-                    <span className="text-emerald-600 font-medium">{s.docStats.approved} App</span> ·{' '}
-                    <span className="text-amber-600 font-medium">{s.docStats.pending} Pen</span> ·{' '}
-                    <span className="text-rose-600 font-medium">{s.docStats.rejected} Rej</span>
-                  </td>
-                  <td className="py-3 pl-3 space-x-1.5 whitespace-nowrap">
-                    <button onClick={() => openDetails(s.id)} className="px-2.5 py-1 rounded-lg border border-slate-200 hover:bg-slate-100 inline-flex items-center gap-1">
-                      <Eye className="w-3.5 h-3.5" /> View
-                    </button>
-                    <button
-                      onClick={() => openStatusModal(s)}
-                      title={s.accountStatus === 'ACTIVE' ? 'Mark Dropout / Deactivate' : 'Manage Status / Reactivate'}
-                      className={`px-2.5 py-1 rounded-lg border font-medium ${s.accountStatus === 'ACTIVE'
-                          ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
-                          : s.accountStatus === 'DROPOUT'
-                            ? 'border-rose-200 bg-rose-50 text-rose-700'
-                            : 'border-amber-200 bg-amber-50 text-amber-700'
-                        }`}
-                    >
-                      {s.accountStatus}
-                    </button>
-                    <button onClick={() => triggerResetEmail(s)} className="px-2.5 py-1 rounded-lg border border-slate-200 hover:bg-slate-100 inline-flex items-center gap-1">
-                      <KeyRound className="w-3.5 h-3.5" /> Reset Link
-                    </button>
-                  </td>
+          {loading && students.length === 0 ? (
+            <PageLoader label="Loading students..." className="py-10" />
+          ) : (
+            <table className="w-full text-xs text-left">
+              <thead>
+                <tr className="border-b border-slate-200 text-slate-500">
+                  <th className="py-2.5 pr-3">Student &amp; Reg No</th>
+                  <th className="py-2.5 px-3">Institute &amp; Course</th>
+                  <th className="py-2.5 px-3">Pending Fee</th>
+                  <th className="py-2.5 px-3">Docs Status</th>
+                  <th className="py-2.5 pl-3">Account Controls</th>
                 </tr>
-              ))}
-              {students.length === 0 && (
-                <tr><td colSpan={5} className="py-6 text-center text-slate-500">No students found. Admit a student or run Bulk Excel Import.</td></tr>
-              )}
-            </tbody>
-          </table>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {students.map((s) => (
+                  <tr key={s.id} className="hover:bg-slate-50">
+                    <td className="py-3 pr-3">
+                      <button
+                        type="button"
+                        onClick={() => openDetails(s.id)}
+                        className="font-semibold text-indigo-700 hover:underline text-left"
+                      >
+                        {s.studentName}
+                      </button>
+                      <div className="font-mono text-slate-500">
+                        {s.registrationNo}
+                        {s.enrollmentNo ? ` · Enr: ${s.enrollmentNo}` : ''}
+                        {' · '}
+                        {s.email}
+                      </div>
+                      {s.accountStatus !== 'ACTIVE' && s.dropoutReason && (
+                        <div className="mt-1 inline-block px-2 py-0.5 rounded bg-rose-50 border border-rose-200 text-rose-700 text-[11px]">
+                          {s.accountStatus}: {s.dropoutReason}
+                        </div>
+                      )}
+                    </td>
+                    <td className="py-3 px-3">
+                      <div className="font-medium text-slate-800">{s.college.code} · {s.course.name}</div>
+                      <div className="text-slate-500">{s.session.name} · Year {s.studyYear}</div>
+                    </td>
+                    <td className="py-3 px-3 font-bold text-slate-900">₹{s.pendingFee.toLocaleString('en-IN')}</td>
+                    <td className="py-3 px-3">
+                      <span className="text-emerald-600 font-medium">{s.docStats.approved} App</span> ·{' '}
+                      <span className="text-amber-600 font-medium">{s.docStats.pending} Pen</span> ·{' '}
+                      <span className="text-rose-600 font-medium">{s.docStats.rejected} Rej</span>
+                    </td>
+                    <td className="py-3 pl-3 space-x-1.5 whitespace-nowrap">
+                      <button onClick={() => openDetails(s.id)} className="px-2.5 py-1 rounded-lg border border-slate-200 hover:bg-slate-100 inline-flex items-center gap-1">
+                        <Eye className="w-3.5 h-3.5" /> View
+                      </button>
+                      <button
+                        onClick={() => openStatusModal(s)}
+                        title={s.accountStatus === 'ACTIVE' ? 'Mark Dropout / Deactivate' : 'Manage Status / Reactivate'}
+                        className={`px-2.5 py-1 rounded-lg border font-medium ${s.accountStatus === 'ACTIVE'
+                            ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                            : s.accountStatus === 'DROPOUT'
+                              ? 'border-rose-200 bg-rose-50 text-rose-700'
+                              : 'border-amber-200 bg-amber-50 text-amber-700'
+                          }`}
+                      >
+                        {s.accountStatus}
+                      </button>
+                      <button onClick={() => triggerResetEmail(s)} className="px-2.5 py-1 rounded-lg border border-slate-200 hover:bg-slate-100 inline-flex items-center gap-1">
+                        <KeyRound className="w-3.5 h-3.5" /> Reset Link
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+                {!loading && students.length === 0 && (
+                  <tr><td colSpan={5} className="py-6 text-center text-slate-500">No students found. Admit a student or run Bulk Excel Import.</td></tr>
+                )}
+              </tbody>
+            </table>
+          )}
         </div>
       </div>
 

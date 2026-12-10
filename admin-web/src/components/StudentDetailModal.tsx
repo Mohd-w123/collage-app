@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api } from '../lib/api';
+import { PageLoader } from './Loader';
 
 interface StudentDetailModalProps {
   studentId: string | null;
@@ -43,7 +44,7 @@ export function StudentDetailModal({ studentId, onClose }: StudentDetailModalPro
         className="bg-white rounded-2xl max-w-2xl w-full max-h-[85vh] overflow-y-auto p-5 space-y-4 shadow-xl"
         onClick={(e) => e.stopPropagation()}
       >
-        {loading && <div className="py-8 text-center text-xs text-slate-500">Loading student ledger...</div>}
+        {loading && <PageLoader label="Loading student ledger..." className="py-8" />}
 
         {error && (
           <div className="space-y-3">

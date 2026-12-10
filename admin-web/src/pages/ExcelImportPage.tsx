@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
-import { Upload, Download } from 'lucide-react';
+import { Upload, Download, Loader2 } from 'lucide-react';
 import { api, authenticatedFileUrl } from '../lib/api';
+import { InlineLoader } from '../components/Loader';
 
 export function ExcelImportPage() {
   const [file, setFile] = useState<File | null>(null);
@@ -10,10 +11,16 @@ export function ExcelImportPage() {
   const [batches, setBatches] = useState<any[]>([]);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [loadingBatches, setLoadingBatches] = useState(true);
 
   async function loadBatches() {
-    const res = await api.get<{ batches: any[] }>('/admin/excel/batches');
-    setBatches(res.batches);
+    setLoadingBatches(true);
+    try {
+      const res = await api.get<{ batches: any[] }>('/admin/excel/batches');
+      setBatches(res.batches);
+    } finally {
+      setLoadingBatches(false);
+    }
   }
 
   useEffect(() => {
@@ -104,8 +111,9 @@ export function ExcelImportPage() {
           <button
             disabled={!file || busy}
             onClick={handlePreview}
-            className="px-4 py-2 rounded-xl border border-slate-300 bg-slate-50 text-xs font-semibold disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-slate-300 bg-slate-50 text-xs font-semibold disabled:opacity-50"
           >
+            {busy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
             1. Validate &amp; Preview
           </button>
           <button
@@ -113,7 +121,7 @@ export function ExcelImportPage() {
             onClick={handleImport}
             className="flex items-center gap-1.5 px-4 py-2 rounded-xl brand-grad text-white text-xs font-semibold disabled:opacity-50"
           >
-            <Upload className="w-4 h-4" />
+            {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />}
             2. Commit Import
           </button>
         </div>
@@ -171,7 +179,13 @@ export function ExcelImportPage() {
 
       {/* Past Import Batches */}
       <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-2 text-xs">
-        <div className="font-bold text-slate-800">Recent Import Batches</div>
+        <div className="flex items-center justify-between">
+          <div className="font-bold text-slate-800">Recent Import Batches</div>
+          {loadingBatches && <InlineLoader label="Loading history..." />}
+        </div>
+        {!loadingBatches && batches.length === 0 && (
+          <div className="py-4 text-center text-slate-500">No Excel import batches run yet.</div>
+        )}
         {batches.map((b) => (
           <div key={b.id} className="flex flex-wrap justify-between items-center p-2.5 rounded-xl bg-slate-50 border border-slate-100 gap-2">
             <div>

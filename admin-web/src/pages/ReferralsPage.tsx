@@ -2,22 +2,29 @@ import { useEffect, useState } from 'react';
 import { api } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import { StudentDetailModal } from '../components/StudentDetailModal';
+import { InlineLoader, PageLoader } from '../components/Loader';
 
 export function ReferralsPage() {
   const { selectedCollegeId } = useAuth();
   const [referrals, setReferrals] = useState<any[]>([]);
   const [colleges, setColleges] = useState<any[]>([]);
   const [selectedStudentId, setSelectedStudentId] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
   async function load() {
-    const q = selectedCollegeId !== 'ALL' ? `?collegeId=${selectedCollegeId}` : '';
-    const [refRes, colRes] = await Promise.all([
-      api.get<{ referrals: any[] }>(`/admin/referrals${q}`),
-      api.get<{ colleges: any[] }>(`/admin/masters/colleges${q}`),
-    ]);
-    setReferrals(refRes.referrals);
-    setColleges(colRes.colleges);
+    setLoading(true);
+    try {
+      const q = selectedCollegeId !== 'ALL' ? `?collegeId=${selectedCollegeId}` : '';
+      const [refRes, colRes] = await Promise.all([
+        api.get<{ referrals: any[] }>(`/admin/referrals${q}`),
+        api.get<{ colleges: any[] }>(`/admin/masters/colleges${q}`),
+      ]);
+      setReferrals(refRes.referrals);
+      setColleges(colRes.colleges);
+    } finally {
+      setLoading(false);
+    }
   }
 
   useEffect(() => {
@@ -44,8 +51,14 @@ export function ReferralsPage() {
       {error && <div className="p-3 rounded-xl bg-rose-50 text-rose-700 text-xs">{error}</div>}
 
       <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm overflow-x-auto">
-        <h2 className="text-sm font-bold text-slate-900 mb-3">Referral History &amp; Approvals</h2>
-        <table className="w-full text-xs text-left">
+        <div className="flex items-center justify-between mb-3">
+          <h2 className="text-sm font-bold text-slate-900">Referral History &amp; Approvals</h2>
+          {loading && referrals.length > 0 && <InlineLoader label="Refreshing..." />}
+        </div>
+        {loading && referrals.length === 0 ? (
+          <PageLoader label="Loading referrals..." className="py-10" />
+        ) : (
+          <table className="w-full text-xs text-left">
           <thead>
             <tr className="border-b border-slate-200 text-slate-500">
               <th className="py-2 pr-3">Referring Student (Gets Waiver)</th>
@@ -90,16 +103,20 @@ export function ReferralsPage() {
                 </td>
               </tr>
             ))}
-            {referrals.length === 0 && (
+            {!loading && referrals.length === 0 && (
               <tr><td colSpan={4} className="py-6 text-center text-slate-500">No referrals recorded yet.</td></tr>
             )}
           </tbody>
         </table>
+        )}
       </div>
 
       <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-3">
         <h2 className="text-sm font-bold text-slate-900">6 Separate ICICI Payment Gateway Settlement Accounts</h2>
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
+        {loading && colleges.length === 0 ? (
+          <PageLoader label="Loading settlement accounts..." className="py-8" />
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
           {colleges.map((c) => (
             <div key={c.id} className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-1">
               <div className="font-bold text-slate-900">{c.code} — {c.name}</div>
@@ -108,7 +125,8 @@ export function ReferralsPage() {
               <div className="text-slate-500">Receipt Prefix: {c.receiptPrefix}</div>
             </div>
           ))}
-        </div>
+          </div>
+        )}
       </div>
 
       <StudentDetailModal studentId={selectedStudentId} onClose={() => setSelectedStudentId(null)} />

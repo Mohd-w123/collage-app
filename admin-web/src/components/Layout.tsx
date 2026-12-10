@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { api } from '../lib/api';
+import { TopProgressBar } from './Loader';
 
 interface CollegeOption {
   id: string;
@@ -46,6 +47,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="min-h-screen bg-slate-100 flex flex-col lg:flex-row">
+      <TopProgressBar />
       {/* Sidebar */}
       <aside className="w-full lg:w-72 bg-white border-r border-slate-200 p-4 flex flex-col justify-between gap-4 shrink-0">
         <div className="space-y-4">

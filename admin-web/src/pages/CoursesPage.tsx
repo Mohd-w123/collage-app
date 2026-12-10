@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Plus, Trash2, Save, Pencil, AlertTriangle } from 'lucide-react';
 import { api } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
+import { InlineLoader, PageLoader } from '../components/Loader';
 
 interface FeeHeadDraft {
   name: string;
@@ -50,6 +51,8 @@ export function CoursesPage() {
 
   const [banner, setBanner] = useState('');
   const [error, setError] = useState('');
+  const [loadingCourses, setLoadingCourses] = useState(true);
+  const [loadingRules, setLoadingRules] = useState(false);
 
   // Edit / Delete Course Modal State (Super Admin)
   const [editingCourse, setEditingCourse] = useState<any | null>(null);
@@ -63,8 +66,13 @@ export function CoursesPage() {
   const [deletingCourse, setDeletingCourse] = useState<any | null>(null);
 
   async function loadRules(courseId: string) {
-    const res = await api.get<{ rules: any[] }>(`/admin/masters/document-rules?courseId=${courseId}`);
-    setDocRules(res.rules);
+    setLoadingRules(true);
+    try {
+      const res = await api.get<{ rules: any[] }>(`/admin/masters/document-rules?courseId=${courseId}`);
+      setDocRules(res.rules);
+    } finally {
+      setLoadingRules(false);
+    }
   }
 
   async function loadDocTypes() {
@@ -73,32 +81,37 @@ export function CoursesPage() {
   }
 
   async function loadCoursesAndMasters(preserveCourseId?: string) {
-    const q = selectedCollegeId !== 'ALL' ? `?collegeId=${selectedCollegeId}` : '';
-    const [cRes, colRes, sessRes] = await Promise.all([
-      api.get<{ courses: any[] }>(`/admin/masters/courses${q}`),
-      api.get<{ colleges: any[] }>('/admin/masters/colleges'),
-      api.get<{ sessions: any[] }>('/admin/masters/sessions'),
-      loadDocTypes(),
-    ]);
-    setCourses(cRes.courses);
-    setColleges(colRes.colleges);
-    setSessions(sessRes.sessions);
+    setLoadingCourses(true);
+    try {
+      const q = selectedCollegeId !== 'ALL' ? `?collegeId=${selectedCollegeId}` : '';
+      const [cRes, colRes, sessRes] = await Promise.all([
+        api.get<{ courses: any[] }>(`/admin/masters/courses${q}`),
+        api.get<{ colleges: any[] }>('/admin/masters/colleges'),
+        api.get<{ sessions: any[] }>('/admin/masters/sessions'),
+        loadDocTypes(),
+      ]);
+      setCourses(cRes.courses);
+      setColleges(colRes.colleges);
+      setSessions(sessRes.sessions);
 
-    const targetCourseId =
-      preserveCourseId && cRes.courses.some((c) => c.id === preserveCourseId)
-        ? preserveCourseId
-        : cRes.courses[0]?.id || '';
-    setSelectedCourseId(targetCourseId);
+      const targetCourseId =
+        preserveCourseId && cRes.courses.some((c) => c.id === preserveCourseId)
+          ? preserveCourseId
+          : cRes.courses[0]?.id || '';
+      setSelectedCourseId(targetCourseId);
 
-    const defaultCollegeId =
-      selectedCollegeId !== 'ALL' ? selectedCollegeId : colRes.colleges[0]?.id || '';
-    const defaultSessionId = sessRes.sessions[0]?.id || '';
-    setCourseForm((p) => ({
-      ...p,
-      collegeId: p.collegeId || defaultCollegeId,
-      sessionId: p.sessionId || defaultSessionId,
-    }));
-    setFeeSessionId((prev) => prev || defaultSessionId);
+      const defaultCollegeId =
+        selectedCollegeId !== 'ALL' ? selectedCollegeId : colRes.colleges[0]?.id || '';
+      const defaultSessionId = sessRes.sessions[0]?.id || '';
+      setCourseForm((p) => ({
+        ...p,
+        collegeId: p.collegeId || defaultCollegeId,
+        sessionId: p.sessionId || defaultSessionId,
+      }));
+      setFeeSessionId((prev) => prev || defaultSessionId);
+    } finally {
+      setLoadingCourses(false);
+    }
   }
 
   useEffect(() => {
@@ -501,8 +514,14 @@ export function CoursesPage() {
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
         {/* Left: Courses List */}
         <div className="lg:col-span-6 bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-2.5 max-h-[82vh] overflow-y-auto">
-          <h2 className="text-sm font-bold text-slate-800">Courses &amp; Trades ({courses.length})</h2>
-          {courses.map((c) => (
+          <div className="flex items-center justify-between">
+            <h2 className="text-sm font-bold text-slate-800">Courses &amp; Trades ({courses.length})</h2>
+            {loadingCourses && courses.length > 0 && <InlineLoader label="Refreshing..." />}
+          </div>
+          {loadingCourses && courses.length === 0 ? (
+            <PageLoader label="Loading courses & fee structures..." className="py-12" />
+          ) : (
+            courses.map((c) => (
             <div
               key={c.id}
               onClick={() => setSelectedCourseId(c.id)}
@@ -563,7 +582,11 @@ export function CoursesPage() {
                 </div>
               )}
             </div>
-          ))}
+          ))
+          )}
+          {!loadingCourses && courses.length === 0 && (
+            <div className="p-6 text-center text-xs text-slate-500">No courses configured yet.</div>
+          )}
         </div>
 
         {/* Right: Fee Structure Editor + Document Checklist */}
@@ -722,43 +745,49 @@ export function CoursesPage() {
             )}
 
             <div className="space-y-2 text-xs">
-              {docRules.map((r) => (
-                <div key={r.id} className="p-2.5 rounded-xl border border-slate-200 flex items-center justify-between gap-2">
-                  <div>
-                    <div className="font-semibold text-slate-900">{r.documentType.name}</div>
-                    <div className="text-[11px] text-slate-500">{r.documentType.code}</div>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <button
-                      onClick={() => toggleRule(r, 'isMandatory')}
-                      className={`px-2.5 py-1 rounded-lg font-semibold ${
-                        r.isMandatory ? 'bg-amber-100 text-amber-800' : 'bg-slate-100 text-slate-600'
-                      }`}
-                    >
-                      {r.isMandatory ? 'Mandatory' : 'Optional'}
-                    </button>
-                    <button
-                      onClick={() => toggleRule(r, 'isEnabled')}
-                      className={`px-2.5 py-1 rounded-lg font-semibold ${
-                        r.isEnabled ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-700'
-                      }`}
-                    >
-                      {r.isEnabled ? 'Enabled' : 'Disabled'}
-                    </button>
-                    {isSuperAdmin && (
-                      <button
-                        onClick={() => handleRemoveRule(r.id)}
-                        title="Remove from course checklist"
-                        className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    )}
-                  </div>
-                </div>
-              ))}
-              {docRules.length === 0 && (
-                <div className="p-4 text-center text-slate-500">No documents configured for this course yet.</div>
+              {loadingRules ? (
+                <PageLoader label="Loading checklist..." className="py-6" />
+              ) : (
+                <>
+                  {docRules.map((r) => (
+                    <div key={r.id} className="p-2.5 rounded-xl border border-slate-200 flex items-center justify-between gap-2">
+                      <div>
+                        <div className="font-semibold text-slate-900">{r.documentType.name}</div>
+                        <div className="text-[11px] text-slate-500">{r.documentType.code}</div>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <button
+                          onClick={() => toggleRule(r, 'isMandatory')}
+                          className={`px-2.5 py-1 rounded-lg font-semibold ${
+                            r.isMandatory ? 'bg-amber-100 text-amber-800' : 'bg-slate-100 text-slate-600'
+                          }`}
+                        >
+                          {r.isMandatory ? 'Mandatory' : 'Optional'}
+                        </button>
+                        <button
+                          onClick={() => toggleRule(r, 'isEnabled')}
+                          className={`px-2.5 py-1 rounded-lg font-semibold ${
+                            r.isEnabled ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-700'
+                          }`}
+                        >
+                          {r.isEnabled ? 'Enabled' : 'Disabled'}
+                        </button>
+                        {isSuperAdmin && (
+                          <button
+                            onClick={() => handleRemoveRule(r.id)}
+                            title="Remove from course checklist"
+                            className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                  {docRules.length === 0 && (
+                    <div className="p-4 text-center text-slate-500">No documents configured for this course yet.</div>
+                  )}
+                </>
               )}
             </div>
           </div>

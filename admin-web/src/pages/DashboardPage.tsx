@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { Users, IndianRupee, Clock, Gift, FileCheck2 } from 'lucide-react';
 import { api } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
+import { InlineLoader, PageLoader } from '../components/Loader';
 
 interface DashboardData {
   totals: {
@@ -32,18 +33,22 @@ interface DashboardData {
 export function DashboardPage() {
   const { selectedCollegeId } = useAuth();
   const [data, setData] = useState<DashboardData | null>(null);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
   useEffect(() => {
+    setLoading(true);
+    setError('');
     const q = selectedCollegeId && selectedCollegeId !== 'ALL' ? `?collegeId=${selectedCollegeId}` : '';
     api
       .get<DashboardData>(`/admin/reports/dashboard${q}`)
       .then(setData)
-      .catch((e) => setError(e.message));
+      .catch((e) => setError(e.message))
+      .finally(() => setLoading(false));
   }, [selectedCollegeId]);
 
   if (error) return <div className="p-4 rounded-xl bg-rose-50 text-rose-700 text-sm">{error}</div>;
-  if (!data) return <div className="p-6 text-sm text-slate-500">Loading dashboard...</div>;
+  if (!data) return <PageLoader label="Loading dashboard overview..." />;
 
   const { totals, collegeStats } = data;
   const totalDocs = totals.approvedDocs + totals.pendingDocs + totals.rejectedDocs;
@@ -53,7 +58,10 @@ export function DashboardPage() {
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl font-bold text-slate-900">Dashboard Overview</h1>
+          <div className="flex items-center gap-3">
+            <h1 className="text-xl font-bold text-slate-900">Dashboard Overview</h1>
+            {loading && <InlineLoader label="Refreshing..." />}
+          </div>
           <p className="text-xs text-slate-500">Live fee collection, pending balances, documents &amp; referral waivers</p>
         </div>
         <div className="flex gap-2">

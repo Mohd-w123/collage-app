@@ -1,6 +1,7 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { Layout } from './components/Layout';
+import { PageLoader } from './components/Loader';
 import { LoginPage } from './pages/LoginPage';
 import { ResetPasswordPage } from './pages/ResetPasswordPage';
 import { DashboardPage } from './pages/DashboardPage';
@@ -16,7 +17,7 @@ import { ReportsPage } from './pages/ReportsPage';
 function ProtectedRoutes() {
   const { admin, loading } = useAuth();
   if (loading) {
-    return <div className="min-h-screen flex items-center justify-center text-sm text-slate-500">Loading...</div>;
+    return <PageLoader fullScreen label="Loading admin panel..." />;
   }
   if (!admin) {
     return <LoginPage />;

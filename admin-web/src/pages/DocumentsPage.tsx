@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api, authenticatedFileUrl } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
+import { InlineLoader, PageLoader } from '../components/Loader';
 
 export function DocumentsPage() {
   const { selectedCollegeId } = useAuth();
@@ -8,15 +9,22 @@ export function DocumentsPage() {
   const [statusFilter, setStatusFilter] = useState('PENDING');
   const [selected, setSelected] = useState<any>(null);
   const [remarks, setRemarks] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [verifying, setVerifying] = useState(false);
   const [error, setError] = useState('');
 
   async function loadQueue() {
-    const params = new URLSearchParams();
-    if (selectedCollegeId !== 'ALL') params.set('collegeId', selectedCollegeId);
-    if (statusFilter !== 'ALL') params.set('status', statusFilter);
-    const res = await api.get<{ documents: any[] }>(`/admin/documents/queue?${params.toString()}`);
-    setDocs(res.documents);
-    setSelected(res.documents[0] || null);
+    setLoading(true);
+    try {
+      const params = new URLSearchParams();
+      if (selectedCollegeId !== 'ALL') params.set('collegeId', selectedCollegeId);
+      if (statusFilter !== 'ALL') params.set('status', statusFilter);
+      const res = await api.get<{ documents: any[] }>(`/admin/documents/queue?${params.toString()}`);
+      setDocs(res.documents);
+      setSelected(res.documents[0] || null);
+    } finally {
+      setLoading(false);
+    }
   }
 
   useEffect(() => {
@@ -26,12 +34,15 @@ export function DocumentsPage() {
   async function verify(status: 'APPROVED' | 'REJECTED') {
     if (!selected) return;
     setError('');
+    setVerifying(true);
     try {
       await api.patch(`/admin/documents/${selected.id}/verify`, { status, adminRemarks: remarks });
       setRemarks('');
       await loadQueue();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Verification failed');
+    } finally {
+      setVerifying(false);
     }
   }
 
@@ -54,24 +65,37 @@ export function DocumentsPage() {
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
         <div className="lg:col-span-5 bg-white border border-slate-200 rounded-2xl p-3 shadow-sm space-y-2 max-h-[70vh] overflow-y-auto">
-          {docs.map((d) => (
-            <button
-              key={d.id}
-              onClick={() => setSelected(d)}
-              className={`w-full text-left p-3 rounded-xl border text-xs space-y-1 ${
-                selected?.id === d.id ? 'border-indigo-600 bg-indigo-50/50' : 'border-slate-200 hover:bg-slate-50'
-              }`}
-            >
-              <div className="flex justify-between font-bold text-slate-900">
-                <span>{d.student.studentName} · {d.documentType.name}</span>
-                <span className={d.status === 'APPROVED' ? 'text-emerald-600' : d.status === 'REJECTED' ? 'text-rose-600' : 'text-amber-600'}>
-                  {d.status}
-                </span>
-              </div>
-              <div className="text-slate-500">{d.student.college.code} · {d.student.registrationNo}</div>
-            </button>
-          ))}
-          {docs.length === 0 && <div className="p-6 text-center text-xs text-slate-500">No documents in this status.</div>}
+          {loading && docs.length === 0 ? (
+            <PageLoader label="Loading documents..." className="py-10" />
+          ) : (
+            <>
+              {loading && (
+                <div className="px-2 py-1">
+                  <InlineLoader label="Refreshing queue..." />
+                </div>
+              )}
+              {docs.map((d) => (
+                <button
+                  key={d.id}
+                  onClick={() => setSelected(d)}
+                  className={`w-full text-left p-3 rounded-xl border text-xs space-y-1 ${
+                    selected?.id === d.id ? 'border-indigo-600 bg-indigo-50/50' : 'border-slate-200 hover:bg-slate-50'
+                  }`}
+                >
+                  <div className="flex justify-between font-bold text-slate-900">
+                    <span>{d.student.studentName} · {d.documentType.name}</span>
+                    <span className={d.status === 'APPROVED' ? 'text-emerald-600' : d.status === 'REJECTED' ? 'text-rose-600' : 'text-amber-600'}>
+                      {d.status}
+                    </span>
+                  </div>
+                  <div className="text-slate-500">{d.student.college.code} · {d.student.registrationNo}</div>
+                </button>
+              ))}
+              {!loading && docs.length === 0 && (
+                <div className="p-6 text-center text-xs text-slate-500">No documents in this status.</div>
+              )}
+            </>
+          )}
         </div>
 
         <div className="lg:col-span-7 bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-3">
@@ -122,11 +146,19 @@ export function DocumentsPage() {
                   className="w-full px-3 py-2 rounded-xl border border-slate-300"
                 />
                 <div className="flex gap-2">
-                  <button onClick={() => verify('APPROVED')} className="px-4 py-2 rounded-xl emerald-grad text-white font-semibold">
-                    Approve Document
+                  <button
+                    disabled={verifying}
+                    onClick={() => verify('APPROVED')}
+                    className="px-4 py-2 rounded-xl emerald-grad text-white font-semibold disabled:opacity-60"
+                  >
+                    {verifying ? 'Saving...' : 'Approve Document'}
                   </button>
-                  <button onClick={() => verify('REJECTED')} className="px-4 py-2 rounded-xl bg-rose-600 text-white font-semibold">
-                    Reject with Remarks
+                  <button
+                    disabled={verifying}
+                    onClick={() => verify('REJECTED')}
+                    className="px-4 py-2 rounded-xl bg-rose-600 text-white font-semibold disabled:opacity-60"
+                  >
+                    {verifying ? 'Saving...' : 'Reject with Remarks'}
                   </button>
                 </div>
               </div>

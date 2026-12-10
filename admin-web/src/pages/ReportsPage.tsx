@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { api, authenticatedFileUrl } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import { StudentDetailModal } from '../components/StudentDetailModal';
+import { InlineLoader, PageLoader } from '../components/Loader';
 
 export function ReportsPage() {
   const { admin, selectedCollegeId } = useAuth();
@@ -10,21 +11,27 @@ export function ReportsPage() {
   const [colleges, setColleges] = useState<any[]>([]);
   const [staffForm, setStaffForm] = useState({ name: '', email: '', password: '', collegeId: '' });
   const [selectedStudentId, setSelectedStudentId] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
   const [msg, setMsg] = useState('');
 
   async function load() {
-    const q = selectedCollegeId !== 'ALL' ? `?collegeId=${selectedCollegeId}` : '';
-    const recRes = await api.get<{ receipts: any[] }>(`/admin/reports/receipts${q}`);
-    setReceipts(recRes.receipts);
+    setLoading(true);
+    try {
+      const q = selectedCollegeId !== 'ALL' ? `?collegeId=${selectedCollegeId}` : '';
+      const recRes = await api.get<{ receipts: any[] }>(`/admin/reports/receipts${q}`);
+      setReceipts(recRes.receipts);
 
-    if (admin?.role === 'SUPER_ADMIN') {
-      const [uRes, cRes] = await Promise.all([
-        api.get<{ users: any[] }>('/admin/auth/users'),
-        api.get<{ colleges: any[] }>('/admin/masters/colleges'),
-      ]);
-      setUsers(uRes.users);
-      setColleges(cRes.colleges);
-      if (cRes.colleges[0]) setStaffForm((p) => ({ ...p, collegeId: p.collegeId || cRes.colleges[0].id }));
+      if (admin?.role === 'SUPER_ADMIN') {
+        const [uRes, cRes] = await Promise.all([
+          api.get<{ users: any[] }>('/admin/auth/users'),
+          api.get<{ colleges: any[] }>('/admin/masters/colleges'),
+        ]);
+        setUsers(uRes.users);
+        setColleges(cRes.colleges);
+        if (cRes.colleges[0]) setStaffForm((p) => ({ ...p, collegeId: p.collegeId || cRes.colleges[0].id }));
+      }
+    } finally {
+      setLoading(false);
     }
   }
 
@@ -50,8 +57,14 @@ export function ReportsPage() {
       {msg && <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs">{msg}</div>}
 
       <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm overflow-x-auto">
-        <h2 className="text-sm font-bold text-slate-900 mb-3">Issued Payment Receipts ({receipts.length})</h2>
-        <table className="w-full text-xs text-left">
+        <div className="flex items-center justify-between mb-3">
+          <h2 className="text-sm font-bold text-slate-900">Issued Payment Receipts ({receipts.length})</h2>
+          {loading && receipts.length > 0 && <InlineLoader label="Refreshing..." />}
+        </div>
+        {loading && receipts.length === 0 ? (
+          <PageLoader label="Loading receipts..." className="py-10" />
+        ) : (
+          <table className="w-full text-xs text-left">
           <thead>
             <tr className="border-b border-slate-200 text-slate-500">
               <th className="py-2 pr-3">Receipt No</th>
@@ -86,11 +99,12 @@ export function ReportsPage() {
                 </td>
               </tr>
             ))}
-            {receipts.length === 0 && (
+            {!loading && receipts.length === 0 && (
               <tr><td colSpan={6} className="py-6 text-center text-slate-500">No live or counter receipts issued yet.</td></tr>
             )}
           </tbody>
         </table>
+        )}
       </div>
 
       {admin?.role === 'SUPER_ADMIN' && (

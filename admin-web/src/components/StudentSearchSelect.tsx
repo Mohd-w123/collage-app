@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Search, X } from 'lucide-react';
 import { api } from '../lib/api';
+import { InlineLoader } from './Loader';
 
 export interface SearchableStudentOption {
   id: string;
@@ -32,12 +33,14 @@ export function StudentSearchSelect({
   const [options, setOptions] = useState<SearchableStudentOption[]>([]);
   const [selected, setSelected] = useState<SearchableStudentOption | null>(null);
   const [open, setOpen] = useState(false);
+  const [loading, setLoading] = useState(false);
 
   useEffect(() => {
     const params = new URLSearchParams();
     if (collegeId && collegeId !== 'ALL') params.set('collegeId', collegeId);
     if (query.trim()) params.set('search', query.trim());
 
+    setLoading(true);
     const timer = setTimeout(() => {
       api
         .get<{ students: SearchableStudentOption[] }>(`/admin/students?${params.toString()}`)
@@ -48,7 +51,8 @@ export function StudentSearchSelect({
             if (match) setSelected(match);
           }
         })
-        .catch(() => {});
+        .catch(() => {})
+        .finally(() => setLoading(false));
     }, 150);
 
     return () => clearTimeout(timer);
@@ -112,7 +116,12 @@ export function StudentSearchSelect({
 
       {open && (
         <div className="absolute z-30 mt-1 w-full max-h-52 overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-lg divide-y divide-slate-100 text-xs">
-          {options.map((s) => (
+          {loading && (
+            <div className="px-3 py-3 text-center">
+              <InlineLoader label="Searching students..." />
+            </div>
+          )}
+          {!loading && options.map((s) => (
             <button
               key={s.id}
               type="button"
@@ -130,7 +139,7 @@ export function StudentSearchSelect({
               </div>
             </button>
           ))}
-          {options.length === 0 && (
+          {!loading && options.length === 0 && (
             <div className="px-3 py-3 text-center text-slate-500">No matching students found</div>
           )}
         </div>
