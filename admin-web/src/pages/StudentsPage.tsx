@@ -464,10 +464,10 @@ export function StudentsPage() {
                         onClick={() => openStatusModal(s)}
                         title={s.accountStatus === 'ACTIVE' ? 'Mark Dropout / Deactivate' : 'Manage Status / Reactivate'}
                         className={`px-2.5 py-1 rounded-lg border font-medium ${s.accountStatus === 'ACTIVE'
-                            ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
-                            : s.accountStatus === 'DROPOUT'
-                              ? 'border-rose-200 bg-rose-50 text-rose-700'
-                              : 'border-amber-200 bg-amber-50 text-amber-700'
+                          ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                          : s.accountStatus === 'DROPOUT'
+                            ? 'border-rose-200 bg-rose-50 text-rose-700'
+                            : 'border-amber-200 bg-amber-50 text-amber-700'
                           }`}
                       >
                         {s.accountStatus}

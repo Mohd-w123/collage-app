@@ -514,74 +514,73 @@ export function CoursesPage() {
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
         {/* Left: Courses List */}
         <div className="lg:col-span-6 bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-2.5 max-h-[82vh] overflow-y-auto">
-          <div className="flex items-center justify-between">
-            <h2 className="text-sm font-bold text-slate-800">Courses &amp; Trades ({courses.length})</h2>
-            {loadingCourses && courses.length > 0 && <InlineLoader label="Refreshing..." />}
-          </div>
-          {loadingCourses && courses.length === 0 ? (
-            <PageLoader label="Loading courses & fee structures..." className="py-12" />
-          ) : (
-            courses.map((c) => (
-            <div
-              key={c.id}
-              onClick={() => setSelectedCourseId(c.id)}
-              role="button"
-              tabIndex={0}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' || e.key === ' ') setSelectedCourseId(c.id);
-              }}
-              className={`w-full text-left p-3 rounded-xl border text-xs space-y-1 transition cursor-pointer ${
-                selectedCourseId === c.id ? 'border-indigo-600 bg-indigo-50/50' : 'border-slate-200 hover:bg-slate-50'
-              }`}
-            >
-              <div className="flex justify-between items-start gap-2 font-bold text-slate-900">
-                <span>
-                  {c.college.code} · {c.name}{' '}
-                  {!c.isActive && (
-                    <span className="ml-1 px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 text-[10px]">Inactive</span>
-                  )}
-                </span>
-                <div className="flex items-center gap-1.5 shrink-0">
-                  <span className="text-indigo-700 mr-1">{c.durationYears} Yr(s)</span>
-                  {isSuperAdmin && (
-                    <>
-                      <button
-                        type="button"
-                        title="Edit Course"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          openEditCourse(c);
-                        }}
-                        className="p-1 rounded-lg text-slate-400 hover:text-indigo-700 hover:bg-indigo-50"
-                      >
-                        <Pencil className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        title="Delete Course"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setDeletingCourse(c);
-                        }}
-                        className="p-1 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </>
-                  )}
-                </div>
-              </div>
-              <div className="text-slate-500">{c.admissionType} · Code: {c.code}</div>
-              {c.feeStructures?.[0] && (
-                <div className="text-slate-700 pt-1">
-                  {c.feeStructures[0].feeHeads.map((h: any) => (
-                    <span key={h.id} className="inline-block mr-2 mb-1 px-2 py-0.5 rounded bg-slate-100 text-[11px]">
-                      {h.name}: ₹{h.amount.toLocaleString('en-IN')} {!h.isReceipted ? '(No Receipt)' : ''}
-                    </span>
-                  ))}
-                </div>
-              )}
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-bold text-slate-800">Courses &amp; Trades ({courses.length})</h2>
+              {loadingCourses && courses.length > 0 && <InlineLoader label="Refreshing..." />}
             </div>
+          { loadingCourses && courses.length === 0 ? (
+              <PageLoader label="Loading courses & fee structures..." className="py-12" />
+            ) : (
+              courses.map((c) => (
+                <div
+                  key={c.id}
+                  onClick={() => setSelectedCourseId(c.id)}
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') setSelectedCourseId(c.id);
+                  }}
+                  className={`w-full text-left p-3 rounded-xl border text-xs space-y-1 transition cursor-pointer ${selectedCourseId === c.id ? 'border-indigo-600 bg-indigo-50/50' : 'border-slate-200 hover:bg-slate-50'
+                    }`}
+                >
+                  <div className="flex justify-between items-start gap-2 font-bold text-slate-900">
+                    <span>
+                      {c.college.code} · {c.name}{' '}
+                      {!c.isActive && (
+                        <span className="ml-1 px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 text-[10px]">Inactive</span>
+                      )}
+                    </span>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <span className="text-indigo-700 mr-1">{c.durationYears} Yr(s)</span>
+                      {isSuperAdmin && (
+                        <>
+                          <button
+                            type="button"
+                            title="Edit Course"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              openEditCourse(c);
+                            }}
+                            className="p-1 rounded-lg text-slate-400 hover:text-indigo-700 hover:bg-indigo-50"
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            title="Delete Course"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setDeletingCourse(c);
+                            }}
+                            className="p-1 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                  <div className="text-slate-500">{c.admissionType} · Code: {c.code}</div>
+                  {c.feeStructures?.[0] && (
+                    <div className="text-slate-700 pt-1">
+                      {c.feeStructures[0].feeHeads.map((h: any) => (
+                        <span key={h.id} className="inline-block mr-2 mb-1 px-2 py-0.5 rounded bg-slate-100 text-[11px]">
+                          {h.name}: ₹{h.amount.toLocaleString('en-IN')} {!h.isReceipted ? '(No Receipt)' : ''}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
           ))
           )}
           {!loadingCourses && courses.length === 0 && (
@@ -758,17 +757,15 @@ export function CoursesPage() {
                       <div className="flex items-center gap-2">
                         <button
                           onClick={() => toggleRule(r, 'isMandatory')}
-                          className={`px-2.5 py-1 rounded-lg font-semibold ${
-                            r.isMandatory ? 'bg-amber-100 text-amber-800' : 'bg-slate-100 text-slate-600'
-                          }`}
+                          className={`px-2.5 py-1 rounded-lg font-semibold ${r.isMandatory ? 'bg-amber-100 text-amber-800' : 'bg-slate-100 text-slate-600'
+                            }`}
                         >
                           {r.isMandatory ? 'Mandatory' : 'Optional'}
                         </button>
                         <button
                           onClick={() => toggleRule(r, 'isEnabled')}
-                          className={`px-2.5 py-1 rounded-lg font-semibold ${
-                            r.isEnabled ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-700'
-                          }`}
+                          className={`px-2.5 py-1 rounded-lg font-semibold ${r.isEnabled ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-700'
+                            }`}
                         >
                           {r.isEnabled ? 'Enabled' : 'Disabled'}
                         </button>
