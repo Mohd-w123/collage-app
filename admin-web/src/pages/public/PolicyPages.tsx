@@ -133,11 +133,7 @@ function PolicyPageShell({
             <div className="flex items-start gap-2.5 text-slate-700">
               <Phone className="w-4 h-4 text-indigo-600 shrink-0 mt-0.5" />
               <span>
-                <strong>Contact Number:</strong> Campus Accounts &amp; Admissions Helpdesk (available via{' '}
-                <Link to={`/contact?college=${institution.code}`} className="text-indigo-700 font-semibold underline">
-                  Contact Us Form
-                </Link>
-                )
+                <strong>Contact Number:</strong> {institution.contactPhone}
               </span>
             </div>
             <div className="flex items-start gap-2.5 text-slate-700">

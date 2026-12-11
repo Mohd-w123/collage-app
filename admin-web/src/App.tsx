@@ -7,6 +7,7 @@ import { HomePage } from './pages/public/HomePage';
 import { AboutPage } from './pages/public/AboutPage';
 import { ContactPage } from './pages/public/ContactPage';
 import { InstitutionPage } from './pages/public/InstitutionPage';
+import { PayNowPage } from './pages/public/PayNowPage';
 import {
   CancellationPolicyPage,
   PaymentPolicyPage,
@@ -72,6 +73,7 @@ export function App() {
           <Route path="/about" element={<PublicLayout><AboutPage /></PublicLayout>} />
           <Route path="/contact" element={<PublicLayout><ContactPage /></PublicLayout>} />
           <Route path="/institutions/:code" element={<PublicLayout><InstitutionPage /></PublicLayout>} />
+          <Route path="/pay" element={<PublicLayout><PayNowPage /></PublicLayout>} />
           <Route path="/payment-policy" element={<PublicLayout><PaymentPolicyPage /></PublicLayout>} />
           <Route path="/refund-policy" element={<PublicLayout><RefundPolicyPage /></PublicLayout>} />
           <Route path="/cancellation-policy" element={<PublicLayout><CancellationPolicyPage /></PublicLayout>} />

@@ -48,6 +48,7 @@ export interface InstitutionProfile {
   highlights: string[];
   receiptPrefix: string;
   contactEmail: string;
+  contactPhone: string;
   officeHours: string;
   paymentPolicy: {
     summary: string;
@@ -143,7 +144,8 @@ export const INSTITUTION_CATALOG: InstitutionProfile[] = [
       'Direct official PDF receipts prefixed with NIPC',
     ],
     receiptPrefix: 'NIPC',
-    contactEmail: 'admissions@newindiancolleges.edu.in',
+    contactEmail: 'nipsnawalgarh@gmail.com',
+    contactPhone: '9982632828',
     officeHours: 'Mon – Sat · 9:00 AM – 4:30 PM',
     paymentPolicy: {
       summary: 'Annual composite tuition fee is settled strictly into the NIPC dedicated institution account with instant ledger update.',
@@ -250,7 +252,8 @@ export const INSTITUTION_CATALOG: InstitutionProfile[] = [
       'Official receipts issued with NITI prefix',
     ],
     receiptPrefix: 'NITI',
-    contactEmail: 'admissions@newindiancolleges.edu.in',
+    contactEmail: 'nipsnawalgarh@gmail.com',
+    contactPhone: '9982632828',
     officeHours: 'Mon – Sat · 9:00 AM – 4:30 PM',
     paymentPolicy: {
       summary: 'Annual trade fees and registration fees are collected in the dedicated NITI settlement account with PDF receipts.',
@@ -333,7 +336,8 @@ export const INSTITUTION_CATALOG: InstitutionProfile[] = [
       'Dedicated NIIP settlement account & digital receipt archive',
     ],
     receiptPrefix: 'NIIP',
-    contactEmail: 'admissions@newindiancolleges.edu.in',
+    contactEmail: 'nipsnawalgarh@gmail.com',
+    contactPhone: '9982632828',
     officeHours: 'Mon – Sat · 9:00 AM – 4:30 PM',
     paymentPolicy: {
       summary: 'Tuition, enrollment, practical, and examination fee heads are payable via NIIP payment gateway or accounts office.',
@@ -389,7 +393,8 @@ export const INSTITUTION_CATALOG: InstitutionProfile[] = [
       'Dedicated LSRK official receipt generation & online ledger',
     ],
     receiptPrefix: 'LSRK',
-    contactEmail: 'admissions@newindiancolleges.edu.in',
+    contactEmail: 'nipsnawalgarh@gmail.com',
+    contactPhone: '9982632828',
     officeHours: 'Mon – Sat · 9:00 AM – 4:30 PM',
     paymentPolicy: {
       summary: 'Annual tuition and practical fee heads are settled directly to the LSRK college account with instant digital receipts.',
@@ -448,7 +453,8 @@ export const INSTITUTION_CATALOG: InstitutionProfile[] = [
       'Official NIAH receipts & mobile fee ledger support',
     ],
     receiptPrefix: 'NIAH',
-    contactEmail: 'admissions@newindiancolleges.edu.in',
+    contactEmail: 'nipsnawalgarh@gmail.com',
+    contactPhone: '9982632828',
     officeHours: 'Mon – Sat · 9:00 AM – 4:30 PM',
     paymentPolicy: {
       summary: 'Annual course fee payments are accepted via NIAH online payment gateway or authorized accounts desk.',
@@ -513,7 +519,8 @@ export const INSTITUTION_CATALOG: InstitutionProfile[] = [
       'Official NIST account receipts & digital document tracking',
     ],
     receiptPrefix: 'NIST',
-    contactEmail: 'admissions@newindiancolleges.edu.in',
+    contactEmail: 'nipsnawalgarh@gmail.com',
+    contactPhone: '9982632828',
     officeHours: 'Mon – Sat · 9:00 AM – 4:30 PM',
     paymentPolicy: {
       summary: 'Annual degree fees are collected directly through NIST official online payment channels or accounts office.',
@@ -612,7 +619,8 @@ export function useInstitutionsData() {
             eligibilitySummary: 'Admissions conducted strictly as per state and regulatory board eligibility norms.',
             highlights: [`Official receipts prefixed with ${item.receiptPrefix}`, 'Digital student ledger & document portal'],
             receiptPrefix: item.receiptPrefix,
-            contactEmail: 'admissions@newindiancolleges.edu.in',
+            contactEmail: 'nipsnawalgarh@gmail.com',
+            contactPhone: '9982632828',
             officeHours: 'Mon – Sat · 9:00 AM – 4:30 PM',
             paymentPolicy: {
               summary: `Fees are payable directly to the ${item.code} institutional account via online gateway or campus counter.`,

@@ -4,6 +4,7 @@ import {
   ArrowRight,
   BookOpen,
   CheckCircle2,
+  CreditCard,
   FileCheck2,
   IndianRupee,
   MapPin,
@@ -189,11 +190,20 @@ export function InstitutionPage() {
                       </strong>
                     </div>
                   </div>
-                  <div className="text-right shrink-0">
-                    <div className="text-[11px] text-slate-500">Annual Total</div>
-                    <div className="text-base font-extrabold text-emerald-700">
-                      ₹{getCourseAnnualTotal(course, activeSession?.id).toLocaleString('en-IN')}
+                  <div className="text-right shrink-0 space-y-1.5">
+                    <div>
+                      <div className="text-[11px] text-slate-500">Annual Total</div>
+                      <div className="text-base font-extrabold text-emerald-700">
+                        ₹{getCourseAnnualTotal(course, activeSession?.id).toLocaleString('en-IN')}
+                      </div>
                     </div>
+                    <Link
+                      to={`/pay?college=${institution.code}&course=${encodeURIComponent(course.code)}&amount=${getCourseAnnualTotal(course, activeSession?.id)}`}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl brand-grad text-white text-xs font-semibold shadow-xs hover:opacity-95 transition"
+                    >
+                      <CreditCard className="w-3.5 h-3.5" />
+                      Pay Now
+                    </Link>
                   </div>
                 </div>
 
@@ -266,7 +276,8 @@ export function InstitutionPage() {
                   <th className="py-2.5 pr-3">Course / Trade</th>
                   <th className="py-2.5 px-3">Track &amp; Duration</th>
                   <th className="py-2.5 px-3">Fee Components</th>
-                  <th className="py-2.5 pl-3 text-right">Annual Total</th>
+                  <th className="py-2.5 px-3 text-right">Annual Total</th>
+                  <th className="py-2.5 pl-3 text-right">Action</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -305,8 +316,17 @@ export function InstitutionPage() {
                           <span className="text-slate-400">Contact office for session notification</span>
                         )}
                       </td>
-                      <td className="py-3 pl-3 text-right font-extrabold text-emerald-700 whitespace-nowrap">
+                      <td className="py-3 px-3 text-right font-extrabold text-emerald-700 whitespace-nowrap">
                         {total > 0 ? `₹${total.toLocaleString('en-IN')}` : 'As Notified'}
+                      </td>
+                      <td className="py-3 pl-3 text-right whitespace-nowrap">
+                        <Link
+                          to={`/pay?college=${institution.code}&course=${encodeURIComponent(course.code)}&amount=${total}`}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg brand-grad text-white font-semibold hover:opacity-95 transition"
+                        >
+                          <CreditCard className="w-3 h-3" />
+                          Pay Now
+                        </Link>
                       </td>
                     </tr>
                   );

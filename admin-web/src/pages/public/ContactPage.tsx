@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useSearchParams, Link } from 'react-router-dom';
-import { Clock, Loader2, Mail, MapPin, Send, CheckCircle2 } from 'lucide-react';
+import { Clock, Loader2, Mail, MapPin, Phone, Send, CheckCircle2 } from 'lucide-react';
 import { api } from '../../lib/api';
 import { useInstitutionsData } from '../../data/institutions';
 
@@ -55,7 +55,7 @@ export function ContactPage() {
 
     if (!isLiveSynced || !activeInstitution || !courseId) {
       setErrorMsg(
-        'Live admissions server is currently syncing. Please email admissions@newindiancolleges.edu.in or retry in a moment.',
+        'Live admissions server is currently syncing. Please email nipsnawalgarh@gmail.com or call 9982632828, or retry in a moment.',
       );
       return;
     }
@@ -112,8 +112,14 @@ export function ContactPage() {
                 <Mail className="w-4 h-4 text-indigo-700 shrink-0 mt-0.5" />
                 <div>
                   <div className="font-semibold text-slate-900">Official Email</div>
-                  <div>admissions@newindiancolleges.edu.in</div>
-                  <div>admin@newindiancolleges.edu.in</div>
+                  <div>nipsnawalgarh@gmail.com</div>
+                </div>
+              </div>
+              <div className="flex items-start gap-3">
+                <Phone className="w-4 h-4 text-indigo-700 shrink-0 mt-0.5" />
+                <div>
+                  <div className="font-semibold text-slate-900">Contact Number</div>
+                  <div>+91 9982632828</div>
                 </div>
               </div>
               <div className="flex items-start gap-3">

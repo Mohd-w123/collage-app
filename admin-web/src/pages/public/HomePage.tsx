@@ -1,7 +1,10 @@
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   ArrowRight,
   Building2,
+  ChevronLeft,
+  ChevronRight,
   CreditCard,
   FileCheck2,
   GraduationCap,
@@ -12,53 +15,157 @@ import {
 import { getCourseAnnualTotal, useInstitutionsData } from '../../data/institutions';
 import { InlineLoader } from '../../components/Loader';
 
+interface HeroSlide {
+  badge: string;
+  title: string;
+  description: string;
+  primaryCta: { label: string; to: string };
+  secondaryCta: { label: string; to: string };
+  highlightTag: string;
+  accentGradient: string;
+}
+
+const HERO_SLIDES: HeroSlide[] = [
+  {
+    badge: '6 Constituent Institutions · Shekhawati Region, Rajasthan',
+    title: 'Empowering Technical, Pharmacy, Healthcare & Inclusive Education',
+    description:
+      'New Indian Group of Institutions brings together Polytechnic Engineering, ITI Trades, Pharmacy (D.Pharm), Allied Healthcare (DMLT/DRT), and Special Education (D.Ed SE & B.Ed SE) on one transparent campus network.',
+    primaryCta: { label: 'Explore 6 Institutions', to: '/institutions/nipc' },
+    secondaryCta: { label: 'Admission Enquiry', to: '/contact' },
+    highlightTag: 'Admissions Open 2025-26 & 2026-27',
+    accentGradient: 'from-blue-950 via-indigo-900 to-indigo-700',
+  },
+  {
+    badge: 'NIPC Dundlod & NITI Nawalgarh · Engineering & Skill Trades',
+    title: 'Industry-Ready Polytechnic Diploma & Vocational ITI Training',
+    description:
+      'Hands-on Electrical, Mechanical, Civil Engineering diplomas (Regular 1st Year, Lateral 2nd Year & WP) alongside Electrician, Fitter, Mechanic Diesel, and Electronics ITI trades.',
+    primaryCta: { label: 'View Polytechnic Courses', to: '/institutions/nipc' },
+    secondaryCta: { label: 'View ITI Trades', to: '/institutions/niti' },
+    highlightTag: 'Practical Labs & Workshop Focus',
+    accentGradient: 'from-slate-900 via-blue-900 to-indigo-800',
+  },
+  {
+    badge: 'NIIP Dundlod & NIAH Jhunjhunu · Pharmacy & Healthcare',
+    title: 'Career Programs in Pharmacy & Allied Medical Diagnostics',
+    description:
+      'Structured 2-Year Diploma in Pharmacy (D.Pharm) and clinical diagnostic programs in Medical Lab Technology (DMLT) & Radiation Technology (DRT) with transparent annual fee structures.',
+    primaryCta: { label: 'Explore Pharmacy (D.Pharm)', to: '/institutions/niip' },
+    secondaryCta: { label: 'Explore Healthcare (DMLT/DRT)', to: '/institutions/niah' },
+    highlightTag: 'Clinical & Pharmaceutics Training',
+    accentGradient: 'from-indigo-950 via-indigo-800 to-blue-800',
+  },
+  {
+    badge: 'LSRK & NIST Jhunjhunu · Special Teacher Training',
+    title: 'Inclusive Educator Programs in D.Ed SE & B.Ed SE (HI & IDD)',
+    description:
+      'Dedicated 2-year D.Ed Special Education and 4-year B.Ed Special Education programs preparing compassionate teachers with digital fee tracking and verified student portal access.',
+    primaryCta: { label: 'View D.Ed SE (LSRK)', to: '/institutions/lsrk' },
+    secondaryCta: { label: 'View B.Ed SE (NIST)', to: '/institutions/nist' },
+    highlightTag: 'Digital Receipts & Fee Transparency',
+    accentGradient: 'from-indigo-900 via-blue-950 to-slate-900',
+  },
+];
+
 export function HomePage() {
   const { institutions, loading, isLiveSynced } = useInstitutionsData();
+  const [activeSlide, setActiveSlide] = useState(0);
+  const [paused, setPaused] = useState(false);
 
   const totalCourses = institutions.reduce((sum, item) => sum + item.courses.length, 0);
 
+  useEffect(() => {
+    if (paused) return;
+    const timer = setInterval(() => {
+      setActiveSlide((prev) => (prev + 1) % HERO_SLIDES.length);
+    }, 5000);
+    return () => clearInterval(timer);
+  }, [paused]);
+
+  const slide = HERO_SLIDES[activeSlide];
+
   return (
     <div>
-      {/* Hero Banner */}
-      <section className="brand-grad text-white">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-14 md:py-20 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+      {/* Hero Slider Banner */}
+      <section
+        onMouseEnter={() => setPaused(true)}
+        onMouseLeave={() => setPaused(false)}
+        className={`relative bg-gradient-to-br ${slide.accentGradient} text-white transition-all duration-500`}
+      >
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-12 pb-16 md:py-18 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
           <div className="lg:col-span-7 space-y-5">
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/15 border border-white/20 text-xs font-semibold text-amber-200">
-              <span>6 Constituent Institutions</span>
-              <span>·</span>
-              <span>Shekhawati Region, Rajasthan</span>
+              <span>{slide.badge}</span>
             </div>
 
-            <h1 className="text-3xl sm:text-4xl lg:text-5xl font-extrabold leading-tight tracking-tight">
-              Empowering Technical, Pharmacy, Healthcare &amp; Inclusive Education
+            <h1 className="text-3xl sm:text-4xl lg:text-5xl font-extrabold leading-tight tracking-tight min-h-[2.4em]">
+              {slide.title}
             </h1>
 
             <p className="text-sm sm:text-base text-indigo-100 leading-relaxed max-w-2xl">
-              New Indian Group of Institutions brings together Polytechnic Engineering, Industrial Trades (ITI),
-              Pharmacy (D.Pharm), Allied Healthcare (DMLT/DRT), and Special Education (D.Ed SE &amp; B.Ed SE) under a
-              transparent academic and digital student portal ecosystem.
+              {slide.description}
             </p>
 
             <div className="flex flex-wrap gap-3 pt-1">
-              <a
-                href="#institutions-grid"
+              <Link
+                to={slide.primaryCta.to}
                 className="px-5 py-3 rounded-xl gold-grad text-white text-sm font-bold shadow-md hover:opacity-95 transition inline-flex items-center gap-2"
               >
-                Explore All 6 Institutions
+                {slide.primaryCta.label}
                 <ArrowRight className="w-4 h-4" />
-              </a>
+              </Link>
               <Link
-                to="/contact"
+                to={slide.secondaryCta.to}
                 className="px-5 py-3 rounded-xl bg-white text-indigo-900 text-sm font-bold shadow-sm hover:bg-indigo-50 transition"
               >
-                Admission Enquiry
+                {slide.secondaryCta.label}
               </Link>
               <Link
-                to="/about"
-                className="px-5 py-3 rounded-xl border border-white/30 text-white text-sm font-semibold hover:bg-white/10 transition"
+                to="/pay"
+                className="px-5 py-3 rounded-xl border border-white/30 text-white text-sm font-semibold hover:bg-white/10 transition inline-flex items-center gap-1.5"
               >
-                About Our Group
+                <CreditCard className="w-4 h-4 text-amber-300" />
+                Fee Payment Form
               </Link>
+            </div>
+
+            {/* Slider Controls */}
+            <div className="flex items-center gap-4 pt-3">
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  aria-label="Previous slide"
+                  onClick={() => setActiveSlide((prev) => (prev - 1 + HERO_SLIDES.length) % HERO_SLIDES.length)}
+                  className="p-2 rounded-xl bg-white/15 hover:bg-white/25 border border-white/20 transition"
+                >
+                  <ChevronLeft className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  aria-label="Next slide"
+                  onClick={() => setActiveSlide((prev) => (prev + 1) % HERO_SLIDES.length)}
+                  className="p-2 rounded-xl bg-white/15 hover:bg-white/25 border border-white/20 transition"
+                >
+                  <ChevronRight className="w-4 h-4" />
+                </button>
+              </div>
+              <div className="flex items-center gap-2">
+                {HERO_SLIDES.map((s, idx) => (
+                  <button
+                    key={s.badge}
+                    type="button"
+                    aria-label={`Go to slide ${idx + 1}`}
+                    onClick={() => setActiveSlide(idx)}
+                    className={`h-2 rounded-full transition-all ${
+                      idx === activeSlide ? 'w-7 bg-amber-300' : 'w-2 bg-white/40 hover:bg-white/70'
+                    }`}
+                  />
+                ))}
+              </div>
+              <span className="hidden sm:inline text-[11px] text-indigo-200 font-medium">
+                {activeSlide + 1} / {HERO_SLIDES.length} · {slide.highlightTag}
+              </span>
             </div>
           </div>
 
@@ -148,8 +255,8 @@ export function HomePage() {
             <div className="text-xs font-bold uppercase tracking-wider text-indigo-700">Constituent Campuses</div>
             <h2 className="text-2xl font-extrabold text-slate-900 mt-1">Our 6 Institutions</h2>
             <p className="text-sm text-slate-600 mt-1">
-              Select any institution to inspect detailed Course Details and Fee Structure, or visit the Policies menu for
-              Payment, Refund, and Cancellation rules.
+              Select any institution to inspect detailed Course Details and Fee Structure, or visit the Payment Policies
+              menu for Payment, Refund, and Cancellation rules.
             </p>
           </div>
           <div className="text-xs">
