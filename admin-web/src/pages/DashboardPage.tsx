@@ -65,10 +65,10 @@ export function DashboardPage() {
           <p className="text-xs text-slate-500">Live fee collection, pending balances, documents &amp; referral waivers</p>
         </div>
         <div className="flex gap-2">
-          <Link to="/students" className="px-3.5 py-2 rounded-xl brand-grad text-white text-xs font-semibold shadow-sm">
+          <Link to="/admin/students" className="px-3.5 py-2 rounded-xl brand-grad text-white text-xs font-semibold shadow-sm">
             + Admit / View Students
           </Link>
-          <Link to="/excel" className="px-3.5 py-2 rounded-xl bg-white border border-slate-200 text-xs font-semibold text-slate-700">
+          <Link to="/admin/excel" className="px-3.5 py-2 rounded-xl bg-white border border-slate-200 text-xs font-semibold text-slate-700">
             Bulk Excel Import
           </Link>
         </div>
@@ -157,7 +157,7 @@ export function DashboardPage() {
             <div className="flex justify-between"><span className="text-amber-600 font-semibold">Pending Review</span><span>{totals.pendingDocs}</span></div>
             <div className="flex justify-between"><span className="text-rose-600 font-semibold">Rejected</span><span>{totals.rejectedDocs}</span></div>
           </div>
-          <Link to="/documents" className="w-full text-center py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-slate-800">
+          <Link to="/admin/documents" className="w-full text-center py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-slate-800">
             Open Verification Queue →
           </Link>
         </div>

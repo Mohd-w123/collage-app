@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { Lock, Mail, Eye, EyeOff, Loader2 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 
@@ -93,6 +94,11 @@ export function LoginPage() {
           <p className="text-xs text-slate-500 text-center">
             Super Admin &amp; College Staff access only. Students use the Mobile App.
           </p>
+          <div className="text-center">
+            <Link to="/" className="text-xs font-semibold text-indigo-700 hover:underline">
+              ← Back to Public College Website
+            </Link>
+          </div>
         </form>
       </div>
     </div>

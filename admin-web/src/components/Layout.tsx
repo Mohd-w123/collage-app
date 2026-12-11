@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { NavLink } from 'react-router-dom';
+import { Link, NavLink } from 'react-router-dom';
 import {
   LayoutDashboard,
   Users,
@@ -11,6 +11,7 @@ import {
   UserPlus,
   BarChart3,
   LogOut,
+  ExternalLink,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { api } from '../lib/api';
@@ -23,15 +24,15 @@ interface CollegeOption {
 }
 
 const navItems = [
-  { to: '/', label: 'Dashboard', icon: LayoutDashboard },
-  { to: '/students', label: 'Students & Admission', icon: Users },
-  { to: '/enquiries', label: 'Enquiries', icon: MessageSquare },
-  { to: '/courses', label: 'Courses, Fees & Docs', icon: GraduationCap },
-  { to: '/excel', label: 'Bulk Excel Import', icon: FileSpreadsheet },
-  { to: '/documents', label: 'Doc Verification', icon: FileCheck2 },
-  { to: '/fees', label: 'Custom & Offline Fees', icon: CreditCard },
-  { to: '/referrals', label: 'Referrals & ICICI Banks', icon: UserPlus },
-  { to: '/reports', label: 'Receipts & Staff', icon: BarChart3 },
+  { to: '/admin', label: 'Dashboard', icon: LayoutDashboard },
+  { to: '/admin/students', label: 'Students & Admission', icon: Users },
+  { to: '/admin/enquiries', label: 'Enquiries', icon: MessageSquare },
+  { to: '/admin/courses', label: 'Courses, Fees & Docs', icon: GraduationCap },
+  { to: '/admin/excel', label: 'Bulk Excel Import', icon: FileSpreadsheet },
+  { to: '/admin/documents', label: 'Doc Verification', icon: FileCheck2 },
+  { to: '/admin/fees', label: 'Custom & Offline Fees', icon: CreditCard },
+  { to: '/admin/referrals', label: 'Referrals & ICICI Banks', icon: UserPlus },
+  { to: '/admin/reports', label: 'Receipts & Staff', icon: BarChart3 },
 ];
 
 export function Layout({ children }: { children: React.ReactNode }) {
@@ -91,7 +92,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
                 <NavLink
                   key={item.to}
                   to={item.to}
-                  end={item.to === '/'}
+                  end={item.to === '/admin'}
                   className={({ isActive }) =>
                     `flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-medium transition ${
                       isActive
@@ -108,18 +109,27 @@ export function Layout({ children }: { children: React.ReactNode }) {
           </nav>
         </div>
 
-        <div className="pt-3 border-t border-slate-200 flex items-center justify-between gap-2">
-          <div className="min-w-0">
-            <div className="text-xs font-semibold text-slate-900 truncate">{admin?.name}</div>
-            <div className="text-[11px] text-slate-500 truncate">{admin?.email}</div>
-          </div>
-          <button
-            onClick={logout}
-            title="Sign Out"
-            className="p-2 rounded-lg text-slate-500 hover:bg-rose-50 hover:text-rose-600"
+        <div className="pt-3 border-t border-slate-200 space-y-2.5">
+          <Link
+            to="/"
+            className="flex items-center justify-between px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-semibold text-indigo-700 hover:bg-indigo-50 transition"
           >
-            <LogOut className="w-4 h-4" />
-          </button>
+            <span>Public College Website</span>
+            <ExternalLink className="w-3.5 h-3.5" />
+          </Link>
+          <div className="flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <div className="text-xs font-semibold text-slate-900 truncate">{admin?.name}</div>
+              <div className="text-[11px] text-slate-500 truncate">{admin?.email}</div>
+            </div>
+            <button
+              onClick={logout}
+              title="Sign Out"
+              className="p-2 rounded-lg text-slate-500 hover:bg-rose-50 hover:text-rose-600"
+            >
+              <LogOut className="w-4 h-4" />
+            </button>
+          </div>
         </div>
       </aside>
 

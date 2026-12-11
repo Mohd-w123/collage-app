@@ -24,6 +24,7 @@ import {
   studentPaymentsRouter,
 } from './modules/payments/payments.routes.js';
 import { adminReportsRouter, studentDashboardRouter } from './modules/reports/reports.routes.js';
+import { publicRouter } from './modules/public/public.routes.js';
 
 ensureLocalUploadDir();
 
@@ -59,6 +60,9 @@ export function createApp() {
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true, service: 'collage-app-backend', gatewayMode: env.PAYMENT_GATEWAY_MODE });
   });
+
+  // Public Informative Website APIs
+  app.use('/api/public', publicRouter);
 
   // Admin Panel APIs
   app.use('/api/admin/auth', adminAuthRouter);

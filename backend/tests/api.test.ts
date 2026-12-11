@@ -114,4 +114,11 @@ describe('Backend API & Gateway Adapter Smoke Tests', () => {
     expect(pdfBuf.subarray(0, 4).toString('utf8')).toBe('%PDF');
     expect(pdfBuf.length).toBeGreaterThan(1000);
   });
+
+  it('validates public website enquiry submission payload', async () => {
+    const res = await request(app)
+      .post('/api/public/enquiries')
+      .send({ collegeId: '', courseId: '', studentName: 'A', mobile: '12' });
+    expect(res.status).toBe(400);
+  });
 });

@@ -118,7 +118,7 @@ export function EnquiriesPage() {
                     {eq.status !== 'CONVERTED' && (
                       <button
                         onClick={() =>
-                          navigate('/students', {
+                          navigate('/admin/students', {
                             state: {
                               prefill: {
                                 enquiryId: eq.id,
