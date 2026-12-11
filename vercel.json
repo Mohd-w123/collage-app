@@ -3,7 +3,13 @@
   "services": {
     "admin-web": {
       "root": "admin-web",
-      "framework": "vite"
+      "framework": "vite",
+      "rewrites": [
+        {
+          "source": "/((?!assets/|logo\\.png|.*\\.(?:js|css|png|jpg|jpeg|svg|ico|woff2?|map|json)$).*)",
+          "destination": "/index.html"
+        }
+      ]
     },
     "backend": {
       "root": "backend",
