@@ -55,37 +55,33 @@ export async function sendPasswordResetEmail(params: {
   registrationNo: string;
   resetUrl: string;
 }): Promise<void> {
-  const subject = 'New Indian Campus - Set or Reset Student Password';
+  const subject = `Student Portal Access Link (${params.registrationNo}) - New Indian Campus`;
   const text = [
-    'New Indian Group of Institutions - Student Portal',
+    'New Indian Group of Institutions - Official Student Portal',
     '',
     `Hello ${params.studentName} (${params.registrationNo}),`,
     '',
-    'Use the link below to set or reset your Student Mobile App password (valid for 30 minutes):',
+    'Your college office has generated your Student Portal password setup link (valid for 30 minutes):',
     params.resetUrl,
     '',
-    'If you did not request this, please ignore this email or contact your college office.',
-    'Support: nipsnawalgarh@gmail.com | +91 9982632828',
+    'For assistance, contact the college office:',
+    'Email: nipsnawalgarh@gmail.com | Helpline: +91 9982632828',
+    '',
+    'If you did not expect this email, you can ignore it.',
   ].join('\n');
 
   const html = `
-    <div style="font-family: Arial, sans-serif; max-width: 520px; margin: 0 auto; padding: 20px; border: 1px solid #e2e8f0; border-radius: 12px; color: #0f172a;">
-      <h2 style="color: #1e3a8a; margin-top: 0;">Student Portal Password Reset</h2>
+    <div style="font-family: Arial, sans-serif; max-width: 540px; margin: 0 auto; padding: 20px; border: 1px solid #e2e8f0; border-radius: 10px; color: #0f172a; line-height: 1.55;">
+      <p style="margin: 0 0 12px; font-weight: bold; color: #1e3a8a; font-size: 16px;">New Indian Group of Institutions · Student Portal</p>
       <p>Hello <strong>${escapeHtml(params.studentName)}</strong> (${escapeHtml(params.registrationNo)}),</p>
-      <p>Click the button below to set or reset your Student Mobile App password. This link expires in <strong>30 minutes</strong>.</p>
-      <p style="margin: 24px 0;">
-        <a href="${escapeHtml(params.resetUrl)}" style="background: #1e3a8a; color: #ffffff; padding: 12px 22px; text-decoration: none; border-radius: 8px; font-weight: bold; display: inline-block;">
-          Set / Reset Password
-        </a>
+      <p>Your college office has generated a link to set or update your Student Mobile App login password. This link is valid for <strong>30 minutes</strong>:</p>
+      <p style="margin: 18px 0; padding: 12px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; word-break: break-all;">
+        <a href="${escapeHtml(params.resetUrl)}" style="color: #1e3a8a; font-weight: bold;">Set Student Portal Password</a><br />
+        <span style="font-size: 12px; color: #475569;">${escapeHtml(params.resetUrl)}</span>
       </p>
-      <p style="color: #475569; font-size: 12px; word-break: break-all;">
-        If the button does not work, open this link in your browser:<br />
-        <a href="${escapeHtml(params.resetUrl)}" style="color: #1e3a8a;">${escapeHtml(params.resetUrl)}</a>
-      </p>
-      <hr style="border: 0; border-top: 1px solid #e2e8f0; margin: 18px 0;" />
-      <p style="color: #64748b; font-size: 12px; margin: 0;">
-        New Indian Group of Institutions · Rajasthan<br />
-        If you did not request this password reset, you can safely ignore this email.
+      <p style="color: #64748b; font-size: 12px; margin: 16px 0 0;">
+        New Indian Group of Institutions · Dundlod / Nawalgarh, Rajasthan<br />
+        Support: nipsnawalgarh@gmail.com · +91 9982632828
       </p>
     </div>
   `;
