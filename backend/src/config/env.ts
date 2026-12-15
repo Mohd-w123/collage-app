@@ -20,7 +20,30 @@ const envSchema = z.object({
   SMTP_PASS: z.string().optional().default(''),
   SMTP_FROM: z.string().default('no-reply@newindiancolleges.edu.in'),
   PAYMENT_GATEWAY_MODE: z.enum(['mock', 'icici']).default('mock'),
+  ICICI_ENV: z.enum(['uat', 'live']).default('uat'),
   ICICI_WEBHOOK_SECRET: z.string().default('dev-icici-webhook-secret'),
+  ICICI_MERCHANT_ID: z.string().optional().default(''),
+  ICICI_AGGREGATOR_ID: z.string().optional().default(''),
+  ICICI_SECRET_KEY: z.string().optional().default(''),
+  ICICI_APP_ID: z.string().optional().default(''),
+  ICICI_PUBLIC_BASE_URL: z.string().optional().default(''),
+  ICICI_MOBILE_DEEP_LINK: z.string().default('newindiancampus://payment-result'),
+  ICICI_UAT_INITIATE_SALE_URL: z
+    .string()
+    .url()
+    .default('https://pgpayuat.icicibank.com/tsp/pg/api/v2/initiateSale'),
+  ICICI_UAT_COMMAND_URL: z
+    .string()
+    .url()
+    .default('https://pgpayuat.icicibank.com/tsp/pg/api/command'),
+  ICICI_LIVE_INITIATE_SALE_URL: z
+    .string()
+    .url()
+    .default('https://pgpay.icicibank.com/pg/api/v2/initiateSale'),
+  ICICI_LIVE_COMMAND_URL: z
+    .string()
+    .url()
+    .default('https://pgpay.icicibank.com/pg/api/command'),
 });
 
 const parsed = envSchema.safeParse(process.env);

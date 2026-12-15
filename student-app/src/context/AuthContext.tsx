@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
-import { getStudentToken, setStudentToken, studentApi } from '../lib/api';
+import { getStudentToken, registerUnauthorizedHandler, setStudentToken, studentApi } from '../lib/api';
 
 export interface StudentSessionUser {
   id: string;
@@ -26,6 +26,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    registerUnauthorizedHandler(() => {
+      setStudent(null);
+    });
     getStudentToken()
       .then(async (token) => {
         if (!token) return;
@@ -34,6 +37,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       })
       .catch(async () => {
         await setStudentToken(null);
+        setStudent(null);
       })
       .finally(() => setLoading(false));
   }, []);

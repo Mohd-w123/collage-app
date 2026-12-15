@@ -13,6 +13,8 @@ export function DocumentsScreen() {
     try {
       const res = await studentApi.get<{ checklist: any[] }>('/student/documents');
       setChecklist(res.checklist);
+    } catch {
+      // Handled safely via unauthorizedHandler or retry
     } finally {
       setRefreshing(false);
     }

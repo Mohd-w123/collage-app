@@ -214,7 +214,7 @@ export function PublicLayout({ children }: { children: React.ReactNode }) {
                     }}
                     className="w-full text-left px-3 py-2.5 rounded-xl hover:bg-slate-50 transition"
                   >
-                    <div className="font-bold text-slate-900">1. Payment Policy</div>
+                    <div className="font-bold text-slate-900">1. Payment Terms &amp; Conditions</div>
                     <div className="text-[11px] text-slate-500">Online payment terms &amp; conditions</div>
                   </button>
                   <button
@@ -318,7 +318,7 @@ export function PublicLayout({ children }: { children: React.ReactNode }) {
             <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-2.5 space-y-1 text-xs">
               <div className="font-semibold text-slate-800 px-1 pb-1">Payment Policies</div>
               <Link to="/payment-policy" className="block px-2.5 py-1.5 rounded-lg hover:bg-white text-slate-700 font-medium">
-                1. Payment Policy
+                1. Payment Terms &amp; Conditions
               </Link>
               <Link to="/refund-policy" className="block px-2.5 py-1.5 rounded-lg hover:bg-white text-slate-700 font-medium">
                 2. Refund Policy
@@ -386,7 +386,7 @@ export function PublicLayout({ children }: { children: React.ReactNode }) {
               <Link to="/" className="hover:text-white transition">Home</Link>
               <Link to="/about" className="hover:text-white transition">About Us</Link>
               <Link to="/contact" className="hover:text-white transition">Contact &amp; Admission Enquiry</Link>
-              <Link to="/payment-policy" className="hover:text-white transition">Payment Policy</Link>
+              <Link to="/payment-policy" className="hover:text-white transition">Payment Terms &amp; Conditions</Link>
               <Link to="/refund-policy" className="hover:text-white transition">Refund Policy</Link>
               <Link to="/cancellation-policy" className="hover:text-white transition">Cancellation Policy</Link>
               <Link to="/admin/login" className="text-amber-300 hover:text-amber-200 font-semibold transition pt-1">

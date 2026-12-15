@@ -327,7 +327,7 @@ export function PayNowPage() {
               <span>
                 I have read and agree to the{' '}
                 <Link to={`/payment-policy?college=${activeInstitution.code}`} className="text-indigo-700 font-semibold underline">
-                  Payment Policy
+                  Payment Terms and Conditions
                 </Link>
                 ,{' '}
                 <Link to={`/refund-policy?college=${activeInstitution.code}`} className="text-indigo-700 font-semibold underline">

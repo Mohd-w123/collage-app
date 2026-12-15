@@ -40,6 +40,8 @@ export function DashboardScreen({ navigation }: { navigation: { navigate: (name:
     try {
       const res = await studentApi.get<DashboardPayload>('/student/dashboard');
       setData(res);
+    } catch {
+      // Unauthorized errors auto-clear token and return to login
     } finally {
       setRefreshing(false);
     }

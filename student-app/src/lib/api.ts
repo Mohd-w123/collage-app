@@ -60,6 +60,12 @@ function uploadFormData<T>(
   });
 }
 
+let unauthorizedHandler: (() => void) | null = null;
+
+export function registerUnauthorizedHandler(handler: () => void) {
+  unauthorizedHandler = handler;
+}
+
 async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   const [token, baseUrl] = await Promise.all([getStudentToken(), getApiUrl()]);
   if (options.body instanceof FormData) {
@@ -78,6 +84,10 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   const text = await res.text();
   const data = text ? JSON.parse(text) : {};
   if (!res.ok) {
+    if (res.status === 401 && !path.startsWith('/student/auth/login') && !path.startsWith('/student/auth/forgot-password')) {
+      await setStudentToken(null);
+      unauthorizedHandler?.();
+    }
     throw new Error(data.error || `Request failed (${res.status})`);
   }
   return data as T;

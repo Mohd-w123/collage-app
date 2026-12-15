@@ -10,10 +10,14 @@ export function CourseProfileScreen() {
     Promise.all([
       studentApi.get<{ student: any }>('/student/auth/me'),
       studentApi.get<any>('/student/masters/courses'),
-    ]).then(([me, crs]) => {
-      setProfile(me.student);
-      setCourseInfo(crs);
-    });
+    ])
+      .then(([me, crs]) => {
+        setProfile(me.student);
+        setCourseInfo(crs);
+      })
+      .catch(() => {
+        // Handled safely via unauthorizedHandler
+      });
   }, []);
 
   if (!profile || !courseInfo) {

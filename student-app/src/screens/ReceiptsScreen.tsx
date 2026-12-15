@@ -11,6 +11,8 @@ export function ReceiptsScreen() {
     try {
       const res = await studentApi.get<{ receipts: any[] }>('/student/payments/receipts');
       setReceipts(res.receipts);
+    } catch {
+      // Handled safely via unauthorizedHandler
     } finally {
       setRefreshing(false);
     }

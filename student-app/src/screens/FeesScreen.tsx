@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Alert, Linking, Modal, RefreshControl, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { Alert, Modal, RefreshControl, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import * as WebBrowser from 'expo-web-browser';
 import { studentApi } from '../lib/api';
 
 interface DummyOrderState {
@@ -14,7 +15,9 @@ export function FeesScreen() {
   const [amountInput, setAmountInput] = useState('');
   const [refreshing, setRefreshing] = useState(false);
   const [paying, setPaying] = useState(false);
+  const [checkingStatus, setCheckingStatus] = useState(false);
   const [dummyOrder, setDummyOrder] = useState<DummyOrderState | null>(null);
+  const [pendingIciciOrder, setPendingIciciOrder] = useState<DummyOrderState | null>(null);
   const [payMethod, setPayMethod] = useState<'UPI' | 'CARD' | 'NETBANKING'>('UPI');
 
   const load = useCallback(async () => {
@@ -31,6 +34,8 @@ export function FeesScreen() {
       } else {
         setAmountInput('');
       }
+    } catch {
+      // Handled safely via unauthorizedHandler
     } finally {
       setRefreshing(false);
     }
@@ -39,6 +44,48 @@ export function FeesScreen() {
   useEffect(() => {
     load();
   }, [load]);
+
+  const verifyIciciOrderStatus = useCallback(
+    async (orderId: string, amount: number, settlementTarget: string) => {
+      setCheckingStatus(true);
+      try {
+        const res = await studentApi.get<{
+          gatewayOrderId: string;
+          status: 'SUCCESS' | 'PENDING' | 'FAILED';
+          message?: string;
+          receipt: { receiptNo: string } | null;
+        }>(`/student/payments/orders/${encodeURIComponent(orderId)}/status`);
+
+        if (res.status === 'SUCCESS') {
+          setPendingIciciOrder(null);
+          Alert.alert(
+            'Payment Verified',
+            `₹${amount.toLocaleString('en-IN')} credited → ${settlementTarget}\nReceipt: ${res.receipt?.receiptNo || 'Generated'}`,
+          );
+          await load();
+        } else if (res.status === 'FAILED') {
+          setPendingIciciOrder(null);
+          Alert.alert(
+            'Payment Not Completed',
+            res.message || 'The transaction failed or was cancelled. Your fee balance was not changed.',
+          );
+          await load();
+        } else {
+          setPendingIciciOrder({ gatewayOrderId: orderId, amount, settlementTarget });
+          Alert.alert(
+            'Payment Pending Confirmation',
+            'Your transaction is awaiting bank/UPI confirmation. Please tap "Verify Payment Status" below — do not make a duplicate payment.',
+          );
+        }
+      } catch (err) {
+        setPendingIciciOrder({ gatewayOrderId: orderId, amount, settlementTarget });
+        Alert.alert('Status Check', err instanceof Error ? err.message : 'Unable to check payment status');
+      } finally {
+        setCheckingStatus(false);
+      }
+    },
+    [load],
+  );
 
   async function handlePay() {
     const amt = Number(amountInput);
@@ -56,7 +103,13 @@ export function FeesScreen() {
       }>('/student/payments/create-order', { amount: amt });
 
       if (order.gatewayProvider === 'ICICI' && order.checkoutUrl) {
-        await Linking.openURL(order.checkoutUrl);
+        setPendingIciciOrder({
+          gatewayOrderId: order.gatewayOrderId,
+          amount: amt,
+          settlementTarget: order.settlementTarget,
+        });
+        await WebBrowser.openAuthSessionAsync(order.checkoutUrl, 'newindiancampus://payment-result');
+        await verifyIciciOrderStatus(order.gatewayOrderId, amt, order.settlementTarget);
       } else {
         // Open interactive Dummy ICICI Sandbox modal (no real money deducted)
         setDummyOrder({
@@ -136,6 +189,33 @@ export function FeesScreen() {
           <Text style={styles.totalVal}>₹{summary.pendingFee.toLocaleString('en-IN')}</Text>
         </View>
       </View>
+
+      {pendingIciciOrder && (
+        <View style={[styles.card, styles.pendingCard]}>
+          <Text style={styles.sectionTitle}>Pending ICICI Transaction</Text>
+          <Text style={styles.muted}>
+            Ref: {pendingIciciOrder.gatewayOrderId} · ₹{pendingIciciOrder.amount.toLocaleString('en-IN')}
+          </Text>
+          <Text style={styles.muted}>
+            If you just completed UPI/Card/NetBanking, tap below to verify with ICICI before trying again.
+          </Text>
+          <TouchableOpacity
+            style={styles.verifyBtn}
+            disabled={checkingStatus}
+            onPress={() =>
+              verifyIciciOrderStatus(
+                pendingIciciOrder.gatewayOrderId,
+                pendingIciciOrder.amount,
+                pendingIciciOrder.settlementTarget,
+              )
+            }
+          >
+            <Text style={styles.payBtnText}>
+              {checkingStatus ? 'Checking ICICI Status...' : 'Verify Payment Status'}
+            </Text>
+          </TouchableOpacity>
+        </View>
+      )}
 
       {summary.pendingFee > 0 && (
         <View style={styles.card}>
@@ -258,6 +338,8 @@ const styles = StyleSheet.create({
   chipTextActive: { color: '#fff' },
   input: { backgroundColor: '#f8fafc', borderWidth: 1, borderColor: '#cbd5e1', borderRadius: 12, padding: 12, fontSize: 16, fontWeight: '700' },
   payBtn: { backgroundColor: '#1e3a8a', borderRadius: 12, paddingVertical: 13, alignItems: 'center' },
+  pendingCard: { borderColor: '#f59e0b', backgroundColor: '#fffbeb' },
+  verifyBtn: { backgroundColor: '#b45309', borderRadius: 12, paddingVertical: 12, alignItems: 'center' },
   payBtnText: { color: '#fff', fontWeight: '700', fontSize: 13 },
   modalBackdrop: { flex: 1, backgroundColor: 'rgba(15,23,42,0.55)', justifyContent: 'flex-end' },
   modalCard: { backgroundColor: '#fff', borderTopLeftRadius: 24, borderTopRightRadius: 24, overflow: 'hidden' },

@@ -2,7 +2,15 @@ import crypto from 'node:crypto';
 import request from 'supertest';
 import { describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
-import { getPaymentGatewayAdapter } from '../src/modules/payments/gateway.adapter.js';
+import {
+  ICICI_UAT_DEFAULT_MERCHANT_ID,
+  generateIciciSecureHash,
+  generateIciciTxnNo,
+  getPaymentGatewayAdapter,
+  interpretIciciResponseStatus,
+  resolveCollegeIciciCredentials,
+  verifyIciciSecureHash,
+} from '../src/modules/payments/gateway.adapter.js';
 import { formatInactiveStudentMessage } from '../src/middleware/auth.js';
 import { parsePaymentBreakup } from '../src/modules/excel/excel.routes.js';
 import { renderReceiptPdfBuffer } from '../src/utils/receipt-pdf.js';
@@ -33,8 +41,8 @@ describe('Backend API & Gateway Adapter Smoke Tests', () => {
     expect(res.status).toBe(401);
   });
 
-  it('creates college-routed gateway order and verifies HMAC signature', async () => {
-    const adapter = getPaymentGatewayAdapter();
+  it('creates college-routed mock gateway order and verifies HMAC signature', async () => {
+    const adapter = getPaymentGatewayAdapter('mock');
     const order = await adapter.createOrder({
       orderId: 'ORD-TEST-1',
       amount: 4000,
@@ -61,9 +69,60 @@ describe('Backend API & Gateway Adapter Smoke Tests', () => {
     expect(adapter.verifyWebhookSignature(body, 'invalid_sig')).toBe(false);
   });
 
-  it('requires orderId for dummy ICICI sandbox checkout page', async () => {
+  it('generates and verifies ICICI PG v2 ksort HMAC-SHA256 secureHash and txn numbers', () => {
+    const txnNo = generateIciciTxnNo('NIPC');
+    expect(txnNo).toMatch(/^[A-Z0-9]{1,20}$/);
+
+    const samplePayload = {
+      merchantId: '100000000007164',
+      aggregatorID: 'A100000000007164',
+      merchantTxnNo: txnNo,
+      amount: '1500.00',
+      currencyCode: '356',
+      transactionType: 'SALE',
+      udfFields: { udf21: 'NIPC' },
+      emptyField: '',
+    };
+    const secret = 'db06cca0-838b-4e01-8b20-6ac446ffb6bd';
+    const secureHash = generateIciciSecureHash(samplePayload, secret);
+    expect(secureHash).toMatch(/^[0-9a-f]{64}$/);
+
+    expect(verifyIciciSecureHash({ ...samplePayload, secureHash }, secret)).toBe(true);
+    expect(verifyIciciSecureHash({ ...samplePayload, amount: '9999.00', secureHash }, secret)).toBe(false);
+  });
+
+  it('ignores seeded placeholder MID and resolves UAT or college override credentials', () => {
+    const uatResolved = resolveCollegeIciciCredentials({
+      collegeId: 'col_1',
+      collegeCode: 'NIPC',
+      collegeName: 'New Indian Polytechnic College',
+      iciciMerchantId: 'ICICI_NIPC_PLACEHOLDER',
+      iciciBankAccountLabel: 'ICICI Bank Account #1 (NIPC)',
+      iciciConfigJson: { mode: 'placeholder' },
+    });
+    expect(uatResolved.merchantId).toBe(ICICI_UAT_DEFAULT_MERCHANT_ID);
+
+    const customResolved = resolveCollegeIciciCredentials({
+      collegeId: 'col_1',
+      collegeCode: 'NIPC',
+      collegeName: 'New Indian Polytechnic College',
+      iciciMerchantId: 'ICICI_NIPC_PLACEHOLDER',
+      iciciBankAccountLabel: 'ICICI Bank Account #1 (NIPC)',
+      iciciConfigJson: { merchantId: '100000000099999', secretKey: 'custom-secret-key' },
+    });
+    expect(customResolved.merchantId).toBe('100000000099999');
+    expect(customResolved.secretKey).toBe('custom-secret-key');
+  });
+
+  it('interprets ICICI status response codes accurately including P0030 pending', () => {
+    expect(interpretIciciResponseStatus({ txnStatus: 'SUC', txnResponseCode: '0000', responseCode: '000' })).toBe('SUCCESS');
+    expect(interpretIciciResponseStatus({ txnStatus: 'REQ', txnResponseCode: 'P0030', responseCode: '000' })).toBe('PENDING');
+    expect(interpretIciciResponseStatus({ txnStatus: 'REJ', txnResponseCode: '039', responseCode: '000' })).toBe('FAILED');
+  });
+
+  it('enforces dummy ICICI sandbox checkout rules based on gateway mode', async () => {
     const res = await request(app).get('/api/payments/dummy-icici/checkout');
-    expect(res.status).toBe(400);
+    expect(res.status).toBe(env.PAYMENT_GATEWAY_MODE === 'mock' ? 400 : 403);
   });
 
   it('formats dropout and inactive messages with reason for student notification', () => {

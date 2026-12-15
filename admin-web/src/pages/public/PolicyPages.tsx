@@ -56,31 +56,28 @@ function PolicyPageShell({
             <div className="flex flex-wrap gap-2 text-xs">
               <Link
                 to={`/payment-policy${collegeParam}`}
-                className={`px-3.5 py-2 rounded-xl font-semibold transition ${
-                  activePath === '/payment-policy'
-                    ? 'bg-white text-indigo-900 shadow-sm'
-                    : 'bg-white/15 text-white hover:bg-white/25'
-                }`}
+                className={`px-3.5 py-2 rounded-xl font-semibold transition ${activePath === '/payment-policy'
+                  ? 'bg-white text-indigo-900 shadow-sm'
+                  : 'bg-white/15 text-white hover:bg-white/25'
+                  }`}
               >
-                1. Payment Policy
+                1. Payment Terms and Conditions
               </Link>
               <Link
                 to={`/refund-policy${collegeParam}`}
-                className={`px-3.5 py-2 rounded-xl font-semibold transition ${
-                  activePath === '/refund-policy'
-                    ? 'bg-white text-indigo-900 shadow-sm'
-                    : 'bg-white/15 text-white hover:bg-white/25'
-                }`}
+                className={`px-3.5 py-2 rounded-xl font-semibold transition ${activePath === '/refund-policy'
+                  ? 'bg-white text-indigo-900 shadow-sm'
+                  : 'bg-white/15 text-white hover:bg-white/25'
+                  }`}
               >
                 2. Refund Policy
               </Link>
               <Link
                 to={`/cancellation-policy${collegeParam}`}
-                className={`px-3.5 py-2 rounded-xl font-semibold transition ${
-                  activePath === '/cancellation-policy'
-                    ? 'bg-white text-indigo-900 shadow-sm'
-                    : 'bg-white/15 text-white hover:bg-white/25'
-                }`}
+                className={`px-3.5 py-2 rounded-xl font-semibold transition ${activePath === '/cancellation-policy'
+                  ? 'bg-white text-indigo-900 shadow-sm'
+                  : 'bg-white/15 text-white hover:bg-white/25'
+                  }`}
               >
                 3. Cancellation Policy
               </Link>
@@ -199,7 +196,7 @@ export function PaymentPolicyPage() {
   return (
     <PolicyPageShell
       badge="Official Online Payment Terms"
-      title="Payment Policy"
+      title="Payment Terms and Conditions"
       subtitle={`Online payment terms and conditions for ${institution.name} covering Mobile Application and website fee payments.`}
       activePath="/payment-policy"
       icon={CreditCard}
@@ -210,18 +207,19 @@ export function PaymentPolicyPage() {
       <section className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm space-y-3">
         <h2 className="text-lg font-extrabold text-slate-900">1. Introduction</h2>
         <p className="text-xs sm:text-sm text-slate-700 leading-relaxed">
-          Welcome to the official website of <strong>{institution.name}</strong>. This Payment Policy explains the terms
-          and conditions related to online payments made through our Mobile Application and official website for
-          admission fees, registration fees, tuition fees, examination fees, and other academic services.
+          Welcome to the official website of <strong>{institution.name}</strong>. These Payment Terms and Conditions
+          explain the rules, terms, and conditions related to online payments made through our Mobile Application and
+          official website for admission fees, registration fees, tuition fees, examination fees, and other academic
+          services.
         </p>
         <p className="text-xs sm:text-sm text-slate-700 leading-relaxed">
           By making an online payment through our Mobile Application or website, students, parents, and applicants agree
-          to the terms mentioned in this policy.
+          to the Payment Terms and Conditions mentioned on this page.
         </p>
       </section>
 
       <section className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm space-y-3">
-        <h2 className="text-lg font-extrabold text-slate-900">2. Online Payment Policy</h2>
+        <h2 className="text-lg font-extrabold text-slate-900">2. Online Payment Terms and Conditions</h2>
         <BulletList
           items={[
             'The college provides an online payment facility for students, parents, and applicants.',
