@@ -174,6 +174,23 @@ describe('Backend API & Gateway Adapter Smoke Tests', () => {
     expect(pdfBuf.length).toBeGreaterThan(1000);
   });
 
+  it('rejects invalid admin password reset tokens cleanly with 400', async () => {
+    const res = await request(app)
+      .post('/api/admin/auth/reset-password')
+      .send({ token: 'invalid-token-1234567890', newPassword: 'NewPassword@123' });
+    expect(res.status).toBe(400);
+  });
+
+  it('accepts query token auth on Excel template/report download endpoints', async () => {
+    const missing = await request(app).get('/api/admin/excel/template.xlsx');
+    expect(missing.status).toBe(401);
+    expect(missing.body.error).toBe('Authentication token required');
+
+    const badQuery = await request(app).get('/api/admin/excel/template.xlsx?token=not-a-valid-jwt');
+    expect(badQuery.status).toBe(401);
+    expect(badQuery.body.error).toBe('Invalid or expired authentication token');
+  });
+
   it('validates public website enquiry submission payload', async () => {
     const res = await request(app)
       .post('/api/public/enquiries')

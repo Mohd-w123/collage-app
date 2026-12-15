@@ -1,11 +1,12 @@
 import React, { useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
-import { CheckCircle2, GraduationCap, Lock, Eye, EyeOff } from 'lucide-react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { CheckCircle2, GraduationCap, Lock, Eye, EyeOff, ShieldCheck } from 'lucide-react';
 import { api } from '../lib/api';
 
 export function ResetPasswordPage() {
   const [params] = useSearchParams();
   const token = params.get('token') || '';
+  const isAdminReset = params.get('type') === 'admin';
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showNew, setShowNew] = useState(false);
@@ -31,7 +32,10 @@ export function ResetPasswordPage() {
     }
     setSubmitting(true);
     try {
-      await api.post('/student/auth/reset-password', { token, newPassword });
+      await api.post(
+        isAdminReset ? '/admin/auth/reset-password' : '/student/auth/reset-password',
+        { token, newPassword },
+      );
       setDone(true);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to reset password');
@@ -45,10 +49,16 @@ export function ResetPasswordPage() {
       <div className="w-full max-w-md bg-white rounded-2xl shadow-xl border border-slate-200 overflow-hidden">
         <div className="brand-grad p-6 text-white text-center space-y-2">
           <div className="w-12 h-12 mx-auto rounded-xl bg-white/15 flex items-center justify-center">
-            <GraduationCap className="w-7 h-7" />
+            {isAdminReset ? <ShieldCheck className="w-7 h-7" /> : <GraduationCap className="w-7 h-7" />}
           </div>
-          <h1 className="text-lg font-bold">Student App Password Reset</h1>
-          <p className="text-xs text-indigo-100">Set a new password for your Student Mobile App login</p>
+          <h1 className="text-lg font-bold">
+            {isAdminReset ? 'Admin & Staff Password Reset' : 'Student App Password Reset'}
+          </h1>
+          <p className="text-xs text-indigo-100">
+            {isAdminReset
+              ? 'Set a new password for your Admin Control Panel login'
+              : 'Set a new password for your Student Mobile App login'}
+          </p>
         </div>
 
         {done ? (
@@ -56,8 +66,20 @@ export function ResetPasswordPage() {
             <CheckCircle2 className="w-12 h-12 text-emerald-600 mx-auto" />
             <h2 className="text-base font-bold text-slate-900">Password Updated!</h2>
             <p className="text-xs text-slate-600">
-              You can now close this page and log in on the Student Mobile App with your Registration No (or Email) and new password.
+              {isAdminReset
+                ? 'Your Admin Control Panel password has been updated. You can now sign in with your email and new password.'
+                : 'You can now close this page and log in on the Student Mobile App with your Registration No (or Email) and new password.'}
             </p>
+            {isAdminReset && (
+              <div className="pt-2">
+                <Link
+                  to="/admin/login"
+                  className="inline-flex items-center justify-center px-5 py-2.5 rounded-xl brand-grad text-white text-xs font-semibold shadow-sm"
+                >
+                  Go to Admin Panel Login →
+                </Link>
+              </div>
+            )}
           </div>
         ) : (
           <form onSubmit={handleSubmit} className="p-6 space-y-4">

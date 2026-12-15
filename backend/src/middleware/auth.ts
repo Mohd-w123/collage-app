@@ -36,17 +36,20 @@ export function signToken(payload: object): string {
   return jwt.sign(payload, env.JWT_SECRET, options);
 }
 
-function extractBearer(req: Request): string {
+function extractBearer(req: Request, allowQueryToken = false): string {
   const header = req.headers.authorization;
-  if (!header || !header.startsWith('Bearer ')) {
-    throw new AppError(401, 'Authentication token required');
+  if (header && header.startsWith('Bearer ')) {
+    return header.slice(7).trim();
   }
-  return header.slice(7).trim();
+  if (allowQueryToken && typeof req.query.token === 'string' && req.query.token.trim()) {
+    return req.query.token.trim();
+  }
+  throw new AppError(401, 'Authentication token required');
 }
 
-export async function requireAdmin(req: Request, _res: Response, next: NextFunction) {
+async function authenticateAdminRequest(req: Request, next: NextFunction, allowQueryToken = false) {
   try {
-    const token = extractBearer(req);
+    const token = extractBearer(req, allowQueryToken);
     const decoded = jwt.verify(token, env.JWT_SECRET) as { sub: string; actor: string };
     if (decoded.actor !== 'ADMIN') {
       throw new AppError(403, 'Admin access required');
@@ -71,6 +74,14 @@ export async function requireAdmin(req: Request, _res: Response, next: NextFunct
     if (err instanceof AppError) return next(err);
     next(new AppError(401, 'Invalid or expired authentication token'));
   }
+}
+
+export async function requireAdmin(req: Request, _res: Response, next: NextFunction) {
+  return authenticateAdminRequest(req, next, false);
+}
+
+export async function requireAdminOrQueryToken(req: Request, _res: Response, next: NextFunction) {
+  return authenticateAdminRequest(req, next, true);
 }
 
 export function requireSuperAdmin(req: Request, _res: Response, next: NextFunction) {

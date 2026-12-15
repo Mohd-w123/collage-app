@@ -95,6 +95,50 @@ export async function sendPasswordResetEmail(params: {
   });
 }
 
+export async function sendAdminPasswordResetEmail(params: {
+  to: string;
+  name: string;
+  role: string;
+  resetUrl: string;
+}): Promise<void> {
+  const subject = `Admin Portal Access Link (${params.to}) - New Indian Group of Institutions`;
+  const text = [
+    'New Indian Group of Institutions - Admin Control Panel',
+    '',
+    `Hello ${params.name} (${params.role}),`,
+    '',
+    'Use the link below to set or reset your Admin Portal password (valid for 30 minutes):',
+    params.resetUrl,
+    '',
+    'If you did not request this, you can safely ignore this email.',
+    'Support: nipsnawalgarh@gmail.com | +91 9982632828',
+  ].join('\n');
+
+  const html = `
+    <div style="font-family: Arial, sans-serif; max-width: 540px; margin: 0 auto; padding: 20px; border: 1px solid #e2e8f0; border-radius: 10px; color: #0f172a; line-height: 1.55;">
+      <p style="margin: 0 0 12px; font-weight: bold; color: #1e3a8a; font-size: 16px;">New Indian Group of Institutions · Admin Portal</p>
+      <p>Hello <strong>${escapeHtml(params.name)}</strong> (${escapeHtml(params.role)}),</p>
+      <p>Use the link below to set or update your Admin Portal login password. This link is valid for <strong>30 minutes</strong>:</p>
+      <p style="margin: 18px 0; padding: 12px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; word-break: break-all;">
+        <a href="${escapeHtml(params.resetUrl)}" style="color: #1e3a8a; font-weight: bold;">Set Admin / Staff Password</a><br />
+        <span style="font-size: 12px; color: #475569;">${escapeHtml(params.resetUrl)}</span>
+      </p>
+      <p style="color: #64748b; font-size: 12px; margin: 16px 0 0;">
+        New Indian Group of Institutions · Dundlod / Nawalgarh, Rajasthan<br />
+        Support: nipsnawalgarh@gmail.com · +91 9982632828
+      </p>
+    </div>
+  `;
+
+  await deliverEmail({
+    to: params.to,
+    subject,
+    text,
+    html,
+    devLog: `[DEV MAILER] Admin reset email to ${params.to}: ${params.resetUrl}`,
+  });
+}
+
 export async function sendStudentStatusNotificationEmail(params: {
   to: string;
   studentName: string;

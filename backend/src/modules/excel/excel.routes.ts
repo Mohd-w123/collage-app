@@ -16,7 +16,7 @@ import {
 } from '@prisma/client';
 import { prisma } from '../../config/prisma.js';
 import { AppError } from '../../app.js';
-import { requireAdmin, resolveScopedCollegeId } from '../../middleware/auth.js';
+import { requireAdmin, requireAdminOrQueryToken, resolveScopedCollegeId } from '../../middleware/auth.js';
 import { generateReceiptPdf } from '../../utils/receipt-pdf.js';
 import { buildStudentBulkImportWorkbook } from './excel-template.js';
 
@@ -344,12 +344,12 @@ async function validateRows(rows: ParsedRow[], scopedCollegeId?: string) {
     const admissionType = parseAdmissionType(row.admissionTypeRaw);
     const course = college
       ? courses.find(
-          (c) =>
-            c.collegeId === college.id &&
-            c.name.toLowerCase() === row.courseName.toLowerCase() &&
-            c.admissionType === admissionType,
-        ) ||
-        courses.find((c) => c.collegeId === college.id && c.name.toLowerCase() === row.courseName.toLowerCase())
+        (c) =>
+          c.collegeId === college.id &&
+          c.name.toLowerCase() === row.courseName.toLowerCase() &&
+          c.admissionType === admissionType,
+      ) ||
+      courses.find((c) => c.collegeId === college.id && c.name.toLowerCase() === row.courseName.toLowerCase())
       : undefined;
     if (college && !course) {
       errors.push(`Course "${row.courseName}" (${row.admissionTypeRaw}) not found in ${college.code}`);
@@ -805,7 +805,7 @@ excelRouter.post('/import', requireAdmin, uploadExcel.single('file'), async (req
   }
 });
 
-excelRouter.get('/template.xlsx', requireAdmin, async (_req, res, next) => {
+excelRouter.get('/template.xlsx', requireAdminOrQueryToken, async (_req, res, next) => {
   try {
     const wb = buildStudentBulkImportWorkbook();
 
@@ -831,7 +831,7 @@ excelRouter.get('/batches', requireAdmin, async (_req, res, next) => {
   }
 });
 
-excelRouter.get('/batches/:id/report.xlsx', requireAdmin, async (req, res, next) => {
+excelRouter.get('/batches/:id/report.xlsx', requireAdminOrQueryToken, async (req, res, next) => {
   try {
     const batch = await prisma.excelImportBatch.findUnique({ where: { id: String(req.params.id) } });
     if (!batch) throw new AppError(404, 'Import batch not found');
