@@ -11,7 +11,7 @@ import {
   resolveCollegeIciciCredentials,
   verifyIciciSecureHash,
 } from '../src/modules/payments/gateway.adapter.js';
-import { formatInactiveStudentMessage } from '../src/middleware/auth.js';
+import { formatInactiveStudentMessage, requireSuperAdmin } from '../src/middleware/auth.js';
 import { parsePaymentBreakup } from '../src/modules/excel/excel.routes.js';
 import { renderReceiptPdfBuffer } from '../src/utils/receipt-pdf.js';
 import { env } from '../src/config/env.js';
@@ -38,6 +38,41 @@ describe('Backend API & Gateway Adapter Smoke Tests', () => {
 
     const adminDocDelete = await request(app).delete('/api/admin/documents/doc_1');
     expect(adminDocDelete.status).toBe(401);
+
+    const adminStudentEdit = await request(app)
+      .patch('/api/admin/students/stu_1')
+      .send({ studentName: 'Updated Name' });
+    expect(adminStudentEdit.status).toBe(401);
+  });
+
+  it('allows only SUPER_ADMIN to pass requireSuperAdmin middleware', () => {
+    const errors: unknown[] = [];
+    const reqStaff = {
+      admin: {
+        id: 'adm_staff',
+        actor: 'ADMIN' as const,
+        role: 'COLLEGE_STAFF' as const,
+        collegeId: 'col_1',
+        name: 'Staff',
+        email: 'staff@example.com',
+      },
+    };
+    requireSuperAdmin(reqStaff as any, {} as any, (err?: unknown) => errors.push(err));
+    expect(errors[0]).toMatchObject({ statusCode: 403 });
+
+    const superErrors: unknown[] = [];
+    const reqSuper = {
+      admin: {
+        id: 'adm_super',
+        actor: 'ADMIN' as const,
+        role: 'SUPER_ADMIN' as const,
+        collegeId: null,
+        name: 'Super Admin',
+        email: 'super@example.com',
+      },
+    };
+    requireSuperAdmin(reqSuper as any, {} as any, (err?: unknown) => superErrors.push(err));
+    expect(superErrors).toEqual([undefined]);
   });
 
   it('rejects ICICI webhook calls without a valid signature', async () => {

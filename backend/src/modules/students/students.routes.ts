@@ -6,7 +6,7 @@ import { AccountStatus, EnquiryStatus, LedgerDirection, LedgerEntryType, Referra
 import { prisma } from '../../config/prisma.js';
 import { env } from '../../config/env.js';
 import { AppError } from '../../app.js';
-import { requireAdmin, resolveScopedCollegeId } from '../../middleware/auth.js';
+import { requireAdmin, requireSuperAdmin, resolveScopedCollegeId } from '../../middleware/auth.js';
 import { getStudentFeeSummary } from '../fees/fee-ledger.service.js';
 import { sendPasswordResetEmail, sendStudentStatusNotificationEmail } from '../../config/mailer.js';
 import { toNum } from '../../utils/decimal.js';
@@ -343,7 +343,7 @@ adminStudentsRouter.post('/', requireAdmin, async (req, res, next) => {
   }
 });
 
-adminStudentsRouter.patch('/:id', requireAdmin, async (req, res, next) => {
+adminStudentsRouter.patch('/:id', requireAdmin, requireSuperAdmin, async (req, res, next) => {
   try {
     const existing = await prisma.student.findUnique({ where: { id: String(req.params.id) } });
     if (!existing) throw new AppError(404, 'Student not found');
@@ -351,18 +351,50 @@ adminStudentsRouter.patch('/:id', requireAdmin, async (req, res, next) => {
 
     const body = z
       .object({
-        studentName: z.string().min(2).optional(),
-        fatherName: z.string().min(2).optional(),
+        studentName: z.string().trim().min(2).optional(),
+        fatherName: z.string().trim().min(2).optional(),
         motherName: z.string().optional(),
-        email: z.string().email().optional(),
-        studentMobile: z.string().min(10).max(15).optional(),
+        dob: z.string().trim().min(4).optional(),
+        gender: z.string().trim().min(1).optional(),
+        category: z.string().optional(),
+        email: z.string().trim().email().optional(),
+        studentMobile: z.string().trim().min(10).max(15).optional(),
         guardianMobile: z.string().optional(),
+        aadharNumber: z.string().trim().min(12).max(12).optional(),
         abcApaarId: z.string().optional(),
         enrollmentNo: z.string().optional(),
         address: z.string().optional(),
         studyYear: z.coerce.number().int().min(1).max(6).optional(),
+        newPassword: z.string().optional(),
       })
       .parse(req.body);
+
+    const normalizedEmail = body.email ? body.email.toLowerCase().trim() : undefined;
+    if (normalizedEmail && normalizedEmail !== existing.email) {
+      const conflict = await prisma.student.findUnique({
+        where: { email: normalizedEmail },
+        select: { id: true },
+      });
+      if (conflict && conflict.id !== existing.id) {
+        throw new AppError(409, 'Another student is already registered with this email');
+      }
+    }
+
+    const passwordData: {
+      passwordHash?: string;
+      mustChangePassword?: boolean;
+      resetTokenHash?: null;
+      resetTokenExpiresAt?: null;
+    } = {};
+    if (body.newPassword !== undefined && body.newPassword !== '') {
+      if (body.newPassword.length < 6) {
+        throw new AppError(400, 'New password must be at least 6 characters');
+      }
+      passwordData.passwordHash = await bcrypt.hash(body.newPassword, 10);
+      passwordData.mustChangePassword = false;
+      passwordData.resetTokenHash = null;
+      passwordData.resetTokenExpiresAt = null;
+    }
 
     const updated = await prisma.student.update({
       where: { id: existing.id },
@@ -370,17 +402,25 @@ adminStudentsRouter.patch('/:id', requireAdmin, async (req, res, next) => {
         ...(body.studentName ? { studentName: body.studentName.trim() } : {}),
         ...(body.fatherName ? { fatherName: body.fatherName.trim() } : {}),
         ...(body.motherName !== undefined ? { motherName: body.motherName.trim() || null } : {}),
-        ...(body.email ? { email: body.email.toLowerCase().trim() } : {}),
+        ...(body.dob ? { dob: body.dob.trim() } : {}),
+        ...(body.gender ? { gender: body.gender.trim() } : {}),
+        ...(body.category !== undefined ? { category: body.category.trim() } : {}),
+        ...(normalizedEmail ? { email: normalizedEmail } : {}),
         ...(body.studentMobile ? { studentMobile: body.studentMobile.trim() } : {}),
         ...(body.guardianMobile !== undefined ? { guardianMobile: body.guardianMobile.trim() || null } : {}),
+        ...(body.aadharNumber ? { aadharNumber: body.aadharNumber.trim() } : {}),
         ...(body.abcApaarId !== undefined ? { abcApaarId: body.abcApaarId.trim() || null } : {}),
         ...(body.enrollmentNo !== undefined ? { enrollmentNo: body.enrollmentNo.trim() || null } : {}),
         ...(body.address !== undefined ? { address: body.address.trim() || null } : {}),
         ...(body.studyYear ? { studyYear: body.studyYear } : {}),
+        ...passwordData,
       },
     });
     const { passwordHash: _p, resetTokenHash: _r, ...safeStudent } = updated;
-    res.json({ student: safeStudent });
+    res.json({
+      student: safeStudent,
+      passwordUpdated: Boolean(passwordData.passwordHash),
+    });
   } catch (err) {
     next(err);
   }

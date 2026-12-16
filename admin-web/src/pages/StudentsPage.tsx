@@ -1,10 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import { useLocation } from 'react-router-dom';
-import { Search, UserPlus, Eye, KeyRound, FileUp, X } from 'lucide-react';
+import { Search, UserPlus, Eye, Pencil, KeyRound, FileUp, X } from 'lucide-react';
 import { api } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import { StudentSearchSelect } from '../components/StudentSearchSelect';
 import { StudentDetailModal } from '../components/StudentDetailModal';
+import { EditStudentModal } from '../components/EditStudentModal';
 import { InlineLoader, PageLoader } from '../components/Loader';
 
 interface StudentRow {
@@ -44,7 +45,8 @@ interface Session {
 }
 
 export function StudentsPage() {
-  const { selectedCollegeId } = useAuth();
+  const { admin, selectedCollegeId } = useAuth();
+  const isSuperAdmin = admin?.role === 'SUPER_ADMIN';
   const location = useLocation();
   const prefill = (location.state as { prefill?: Record<string, string> } | null)?.prefill;
 
@@ -56,6 +58,7 @@ export function StudentsPage() {
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [showAddModal, setShowAddModal] = useState(Boolean(prefill));
   const [selectedStudentId, setSelectedStudentId] = useState<string | null>(null);
+  const [editStudentId, setEditStudentId] = useState<string | null>(null);
   const [statusModal, setStatusModal] = useState<{
     student: StudentRow;
     accountStatus: 'ACTIVE' | 'INACTIVE' | 'DROPOUT';
@@ -629,6 +632,17 @@ export function StudentsPage() {
                       <button onClick={() => openDetails(s.id)} className="px-2.5 py-1 rounded-lg border border-slate-200 hover:bg-slate-100 inline-flex items-center gap-1">
                         <Eye className="w-3.5 h-3.5" /> View
                       </button>
+                      {isSuperAdmin && (
+                        <button
+                          onClick={() => {
+                            setError('');
+                            setEditStudentId(s.id);
+                          }}
+                          className="px-2.5 py-1 rounded-lg border border-indigo-200 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 inline-flex items-center gap-1"
+                        >
+                          <Pencil className="w-3.5 h-3.5" /> Edit
+                        </button>
+                      )}
                       <button
                         onClick={() => openStatusModal(s)}
                         title={s.accountStatus === 'ACTIVE' ? 'Mark Dropout / Deactivate' : 'Manage Status / Reactivate'}
@@ -657,6 +671,18 @@ export function StudentsPage() {
       </div>
 
       <StudentDetailModal studentId={selectedStudentId} onClose={() => setSelectedStudentId(null)} onUpdated={() => loadStudents().catch(() => { })} />
+
+      {isSuperAdmin && (
+        <EditStudentModal
+          studentId={editStudentId}
+          onClose={() => setEditStudentId(null)}
+          onSaved={(msg) => {
+            setError('');
+            setBanner(msg);
+            loadStudents().catch(() => { });
+          }}
+        />
+      )}
 
       {
         statusModal && (
