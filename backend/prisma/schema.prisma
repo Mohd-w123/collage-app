@@ -211,7 +211,7 @@ model Student {
   studyYear            Int             @default(1)
   registrationNo       String          @unique
   enrollmentNo         String?
-  email                String          @unique
+  email                String?         @unique
   passwordHash         String
   mustChangePassword   Boolean         @default(false)
   resetTokenHash       String?

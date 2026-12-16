@@ -292,7 +292,7 @@ studentPaymentsRouter.post('/create-order', requireStudent, async (req, res, nex
         amount,
         studentName: student.studentName,
         studentRegistrationNo: student.registrationNo,
-        studentEmail: student.email,
+        studentEmail: student.email || '',
         studentMobile: student.studentMobile,
         returnUrl,
         college: toCollegeGatewayConfig(student.college),

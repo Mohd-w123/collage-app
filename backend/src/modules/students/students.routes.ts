@@ -318,7 +318,7 @@ adminStudentsRouter.post('/', requireAdmin, async (req, res, next) => {
       return { student, referralRecord };
     });
 
-    if (resetRawToken) {
+    if (resetRawToken && result.student.email) {
       await sendPasswordResetEmail({
         to: result.student.email,
         studentName: result.student.studentName,
@@ -357,7 +357,7 @@ adminStudentsRouter.patch('/:id', requireAdmin, requireSuperAdmin, async (req, r
         dob: z.string().trim().min(4).optional(),
         gender: z.string().trim().min(1).optional(),
         category: z.string().optional(),
-        email: z.string().trim().email().optional(),
+        email: z.string().trim().email().or(z.literal('')).optional(),
         studentMobile: z.string().trim().min(10).max(15).optional(),
         guardianMobile: z.string().optional(),
         aadharNumber: z.string().trim().min(12).max(12).optional(),
@@ -369,7 +369,7 @@ adminStudentsRouter.patch('/:id', requireAdmin, requireSuperAdmin, async (req, r
       })
       .parse(req.body);
 
-    const normalizedEmail = body.email ? body.email.toLowerCase().trim() : undefined;
+    const normalizedEmail = body.email !== undefined ? body.email.toLowerCase().trim() || null : undefined;
     if (normalizedEmail && normalizedEmail !== existing.email) {
       const conflict = await prisma.student.findUnique({
         where: { email: normalizedEmail },
@@ -405,7 +405,7 @@ adminStudentsRouter.patch('/:id', requireAdmin, requireSuperAdmin, async (req, r
         ...(body.dob ? { dob: body.dob.trim() } : {}),
         ...(body.gender ? { gender: body.gender.trim() } : {}),
         ...(body.category !== undefined ? { category: body.category.trim() } : {}),
-        ...(normalizedEmail ? { email: normalizedEmail } : {}),
+        ...(normalizedEmail !== undefined ? { email: normalizedEmail } : {}),
         ...(body.studentMobile ? { studentMobile: body.studentMobile.trim() } : {}),
         ...(body.guardianMobile !== undefined ? { guardianMobile: body.guardianMobile.trim() || null } : {}),
         ...(body.aadharNumber ? { aadharNumber: body.aadharNumber.trim() } : {}),
@@ -508,6 +508,9 @@ adminStudentsRouter.post('/:id/reset-password', requireAdmin, async (req, res, n
       .parse(req.body);
 
     if (body.mode === 'EMAIL_LINK') {
+      if (!existing.email) {
+        throw new AppError(400, 'This student has no email address on file. Add an email via Edit or set a password directly.');
+      }
       const rawToken = crypto.randomBytes(32).toString('hex');
       const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
       await prisma.student.update({

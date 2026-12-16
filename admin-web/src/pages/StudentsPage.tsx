@@ -13,7 +13,7 @@ interface StudentRow {
   registrationNo: string;
   enrollmentNo?: string | null;
   studentName: string;
-  email: string;
+  email?: string | null;
   studentMobile: string;
   studyYear: number;
   accountStatus: 'ACTIVE' | 'INACTIVE' | 'DROPOUT';
@@ -232,7 +232,7 @@ export function StudentsPage() {
       student: s,
       accountStatus: s.accountStatus === 'ACTIVE' ? 'DROPOUT' : 'ACTIVE',
       reason: s.accountStatus === 'ACTIVE' ? '' : s.dropoutReason || '',
-      notifyStudent: true,
+      notifyStudent: Boolean(s.email),
     });
   }
 
@@ -268,8 +268,14 @@ export function StudentsPage() {
   }
 
   async function triggerResetEmail(s: StudentRow) {
-    const res = await api.post<{ message: string }>(`/admin/students/${s.id}/reset-password`, { mode: 'EMAIL_LINK' });
-    setBanner(res.message);
+    setError('');
+    setBanner('');
+    try {
+      const res = await api.post<{ message: string }>(`/admin/students/${s.id}/reset-password`, { mode: 'EMAIL_LINK' });
+      setBanner(res.message);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to send reset link');
+    }
   }
 
   function openDetails(id: string) {
@@ -610,7 +616,7 @@ export function StudentsPage() {
                         {s.registrationNo}
                         {s.enrollmentNo ? ` · Enr: ${s.enrollmentNo}` : ''}
                         {' · '}
-                        {s.email}
+                        {s.email || 'No email'}
                       </div>
                       {s.accountStatus !== 'ACTIVE' && s.dropoutReason && (
                         <div className="mt-1 inline-block px-2 py-0.5 rounded bg-rose-50 border border-rose-200 text-rose-700 text-[11px]">
@@ -655,7 +661,12 @@ export function StudentsPage() {
                       >
                         {s.accountStatus}
                       </button>
-                      <button onClick={() => triggerResetEmail(s)} className="px-2.5 py-1 rounded-lg border border-slate-200 hover:bg-slate-100 inline-flex items-center gap-1">
+                      <button
+                        onClick={() => triggerResetEmail(s)}
+                        disabled={!s.email}
+                        title={s.email ? 'Send password reset email' : 'No email address on file'}
+                        className="px-2.5 py-1 rounded-lg border border-slate-200 hover:bg-slate-100 inline-flex items-center gap-1 disabled:opacity-40 disabled:cursor-not-allowed"
+                      >
                         <KeyRound className="w-3.5 h-3.5" /> Reset Link
                       </button>
                     </td>
@@ -758,17 +769,19 @@ export function StudentsPage() {
                 </div>
               )}
 
-              <label className="flex items-start gap-2 text-slate-700">
-                <input
-                  type="checkbox"
-                  checked={statusModal.notifyStudent}
-                  onChange={(e) => setStatusModal({ ...statusModal, notifyStudent: e.target.checked })}
-                  className="mt-0.5"
-                />
-                <span>
-                  Notify student by email (<span className="font-mono">{statusModal.student.email}</span>) with status and reason
-                </span>
-              </label>
+              {statusModal.student.email && (
+                <label className="flex items-start gap-2 text-slate-700">
+                  <input
+                    type="checkbox"
+                    checked={statusModal.notifyStudent}
+                    onChange={(e) => setStatusModal({ ...statusModal, notifyStudent: e.target.checked })}
+                    className="mt-0.5"
+                  />
+                  <span>
+                    Notify student by email (<span className="font-mono">{statusModal.student.email}</span>) with status and reason
+                  </span>
+                </label>
+              )}
 
               <div className="flex justify-end gap-2 pt-1">
                 <button

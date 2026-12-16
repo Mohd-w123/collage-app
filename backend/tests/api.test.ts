@@ -12,7 +12,8 @@ import {
   verifyIciciSecureHash,
 } from '../src/modules/payments/gateway.adapter.js';
 import { formatInactiveStudentMessage, requireSuperAdmin } from '../src/middleware/auth.js';
-import { parsePaymentBreakup } from '../src/modules/excel/excel.routes.js';
+import { parsePaymentBreakup, parseWorkbookRows } from '../src/modules/excel/excel.routes.js';
+import { buildStudentBulkImportWorkbook } from '../src/modules/excel/excel-template.js';
 import { renderReceiptPdfBuffer } from '../src/utils/receipt-pdf.js';
 import { env } from '../src/config/env.js';
 
@@ -237,5 +238,26 @@ describe('Backend API & Gateway Adapter Smoke Tests', () => {
       .post('/api/public/enquiries')
       .send({ collegeId: '', courseId: '', studentName: 'A', mobile: '12' });
     expect(res.status).toBe(400);
+  });
+
+  it('treats Registration_No and Email_ID as optional in Excel template and parser', async () => {
+    const wb = buildStudentBulkImportWorkbook();
+    const sheet = wb.getWorksheet('Student_Data_Import')!;
+    const headerRow = sheet.getRow(2);
+    const headers: string[] = [];
+    headerRow.eachCell((cell) => headers.push(String(cell.value)));
+    expect(headers).toContain('Registration_No');
+    expect(headers).toContain('Email_ID');
+    expect(headers).not.toContain('Registration_No*');
+    expect(headers).not.toContain('Email_ID*');
+
+    // Clear Registration_No (col F / 6) and Email_ID (col P / 16) on row 3 and parse
+    sheet.getCell('F3').value = '';
+    sheet.getCell('P3').value = '';
+    const buf = Buffer.from(await wb.xlsx.writeBuffer());
+    const parsed = await parseWorkbookRows(buf);
+    expect(parsed.rows.length).toBeGreaterThan(0);
+    expect(parsed.rows[0].registrationNo).toBe('');
+    expect(parsed.rows[0].email).toBe('');
   });
 });

@@ -32,7 +32,7 @@ const COLUMNS: TemplateColumnDef[] = [
   { header: 'Admission_Type*', group: 'Institute & Academic', groupColor: '1E3A8A', width: 24, align: 'center', isCurrency: false },
   { header: 'Current_Study_Year*', group: 'Institute & Academic', groupColor: '1E3A8A', width: 18, align: 'center', isCurrency: false },
 
-  { header: 'Registration_No*', group: 'Student Identity', groupColor: '065F46', width: 20, align: 'center', isCurrency: false },
+  { header: 'Registration_No', group: 'Student Identity', groupColor: '065F46', width: 20, align: 'center', isCurrency: false },
   { header: 'Enrollment_No', group: 'Student Identity', groupColor: '065F46', width: 20, align: 'center', isCurrency: false, isText: true },
   { header: 'Student_Name*', group: 'Student Identity', groupColor: '065F46', width: 22, align: 'left', isCurrency: false },
   { header: 'Father_Name*', group: 'Student Identity', groupColor: '065F46', width: 22, align: 'left', isCurrency: false },
@@ -43,7 +43,7 @@ const COLUMNS: TemplateColumnDef[] = [
 
   { header: 'Student_Mobile*', group: 'Contact & Govt IDs', groupColor: '5B21B6', width: 16, align: 'center', isCurrency: false, isText: true },
   { header: 'Guardian_Mobile', group: 'Contact & Govt IDs', groupColor: '5B21B6', width: 16, align: 'center', isCurrency: false, isText: true },
-  { header: 'Email_ID*', group: 'Contact & Govt IDs', groupColor: '5B21B6', width: 28, align: 'left', isCurrency: false },
+  { header: 'Email_ID', group: 'Contact & Govt IDs', groupColor: '5B21B6', width: 28, align: 'left', isCurrency: false },
   { header: 'Aadhar_Number*', group: 'Contact & Govt IDs', groupColor: '5B21B6', width: 18, align: 'center', isCurrency: false, isText: true },
   { header: 'ABC_APAAR_ID', group: 'Contact & Govt IDs', groupColor: '5B21B6', width: 18, align: 'center', isCurrency: false, isText: true },
   { header: 'Address', group: 'Contact & Govt IDs', groupColor: '5B21B6', width: 32, align: 'left', isCurrency: false },
@@ -154,7 +154,7 @@ function buildInstructionsSheet(wb: ExcelJS.Workbook) {
 
   const guidelines: Array<[string, string]> = [
     ['1. Mandatory Columns (*)', 'Columns marked with * are compulsory. Rows missing mandatory data will fail validation and appear in the Import Failure Report.'],
-    ['2. Unique Reg No, Enrollment & Email*', 'Registration_No* and Email_ID* must be unique for every student. Enrollment_No stores the optional university/board enrollment number.'],
+    ['2. Optional Reg No, Enrollment & Email', 'Registration_No and Email_ID are optional. If Registration_No is blank, the system auto-generates a unique Registration No. When entered, Registration_No and Email_ID must be unique for every student. Enrollment_No stores the optional university/board enrollment number.'],
     ['3. Partial Payment Breakup Syntax', 'For split historical payments (e.g. 25,000 paid as 5k + 10k + 10k), enter total 25000 in Previously_Paid_Amount* and list receipts in Last_Payment_Reference separated by | as: REC-101:5000:CASH:10-07-2025 | REC-102:10000:UPI:12-08-2025 | REC-103:10000:BANK:15-09-2025.'],
     ['4. Auto-Calculated Pending Fee', 'Pending_Fee_Amount* (Column X) auto-calculates via formula: Total_Applicable_Fee + Registration_Or_Extra_Fee - Fee_Waiver_Discount - Previously_Paid_Amount.'],
     ['5. Referral Waiver Rule (Important)', 'Referred_By_Reg_No records who referred this student. Fee_Waiver_Discount on a row applies to THAT student\'s own fee balance.'],

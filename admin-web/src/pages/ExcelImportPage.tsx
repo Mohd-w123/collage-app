@@ -143,7 +143,7 @@ export function ExcelImportPage() {
                   {preview.rows.map((r: any) => (
                     <tr key={r.rowNumber}>
                       <td className="p-2">{r.rowNumber}</td>
-                      <td className="p-2 font-mono">{r.registrationNo}</td>
+                      <td className="p-2 font-mono">{r.registrationNo || <span className="text-slate-400 italic">Auto-generated</span>}</td>
                       <td className="p-2 font-mono text-slate-500">{r.enrollmentNo || '—'}</td>
                       <td className="p-2">{r.studentName}</td>
                       <td className="p-2">{r.receiptCount > 0 ? `${r.receiptCount} split` : 'Summary'}</td>

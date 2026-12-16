@@ -59,7 +59,7 @@ export function CourseProfileScreen() {
           ['Category', profile.category || '—'],
           ['Mobile', profile.studentMobile],
           ['Guardian Mobile', profile.guardianMobile || '—'],
-          ['Email', profile.email],
+          ['Email', profile.email || '—'],
           ['Aadhar', profile.aadharNumber],
           ['ABC / APAAR ID', profile.abcApaarId || '—'],
         ].map(([k, v]) => (

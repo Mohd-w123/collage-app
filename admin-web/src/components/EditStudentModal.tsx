@@ -288,12 +288,12 @@ export function EditStudentModal({ studentId, onClose, onSaved }: EditStudentMod
                 </select>
               </div>
               <div>
-                <label className="font-semibold text-slate-600">Email*</label>
+                <label className="font-semibold text-slate-600">Email</label>
                 <input
-                  required
                   type="email"
                   value={form.email}
                   onChange={(e) => setForm({ ...form, email: e.target.value })}
+                  placeholder="Optional student email"
                   className="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300"
                 />
               </div>

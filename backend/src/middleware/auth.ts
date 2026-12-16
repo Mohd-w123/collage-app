@@ -145,7 +145,7 @@ export async function requireStudent(req: Request, _res: Response, next: NextFun
       actor: 'STUDENT',
       collegeId: student.collegeId,
       registrationNo: student.registrationNo,
-      email: student.email,
+      email: student.email ?? '',
     };
     next();
   } catch (err) {

@@ -455,6 +455,14 @@ studentAuthRouter.post('/forgot-password', authLimiter, async (req, res, next) =
       throw new AppError(403, formatInactiveStudentMessage(student.accountStatus, student.dropoutReason));
     }
 
+    if (!student.email) {
+      res.json({
+        ok: true,
+        message: 'If an active student account matches, a password reset link has been sent to the registered email.',
+      });
+      return;
+    }
+
     const rawToken = crypto.randomBytes(32).toString('hex');
     const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
     const expiresAt = new Date(Date.now() + 30 * 60 * 1000);

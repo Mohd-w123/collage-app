@@ -214,7 +214,27 @@ interface ParsedRow {
   docsAlreadyVerified: boolean;
 }
 
-async function parseWorkbookRows(buffer: Buffer): Promise<{ rows: ParsedRow[]; headerDetectedRow: number }> {
+function generateUniqueRegistrationNo(
+  collegeCode: string,
+  sessionName: string,
+  courseCode: string,
+  usedRegs: Set<string>,
+): string {
+  const yearPart = sessionName.replace(/\D/g, '').slice(0, 4) || String(new Date().getFullYear());
+  for (let attempt = 0; attempt < 50; attempt++) {
+    const digits = attempt < 20 ? crypto.randomInt(100, 999) : crypto.randomInt(1000, 9999);
+    const candidate = `${collegeCode}-${yearPart}-${courseCode}-${digits}`.toUpperCase();
+    if (!usedRegs.has(candidate)) {
+      usedRegs.add(candidate);
+      return candidate;
+    }
+  }
+  const fallback = `${collegeCode}-${yearPart}-${courseCode}-${crypto.randomBytes(3).toString('hex')}`.toUpperCase();
+  usedRegs.add(fallback);
+  return fallback;
+}
+
+export async function parseWorkbookRows(buffer: Buffer): Promise<{ rows: ParsedRow[]; headerDetectedRow: number }> {
   const workbook = new ExcelJS.Workbook();
   await workbook.xlsx.load(buffer as any);
 
@@ -229,7 +249,10 @@ async function parseWorkbookRows(buffer: Buffer): Promise<{ rows: ParsedRow[]; h
     const row = sheet.getRow(r);
     const values: string[] = [];
     row.eachCell((cell) => values.push(normalizeHeader(extractCellValue(cell))));
-    if (values.some((v) => v.includes('registration_no')) && values.some((v) => v.includes('college_name'))) {
+    if (
+      values.some((v) => v.includes('college_name')) &&
+      (values.some((v) => v.includes('registration_no')) || values.some((v) => v.includes('student_name')))
+    ) {
       headerRowIdx = r;
       break;
     }
@@ -242,10 +265,10 @@ async function parseWorkbookRows(buffer: Buffer): Promise<{ rows: ParsedRow[]; h
     if (norm) colByKey.set(norm, colNumber);
   });
 
-  if (!colByKey.has('registration_no') || !colByKey.has('college_name')) {
+  if (!colByKey.has('college_name') || !colByKey.has('student_name')) {
     throw new AppError(
       400,
-      'Invalid Excel format. Please use the agreed Student_Data_Import template with College_Name* and Registration_No* columns.',
+      'Invalid Excel format. Please use the agreed Student_Data_Import template with College_Name* and Student_Name* columns.',
     );
   }
 
@@ -261,8 +284,9 @@ async function parseWorkbookRows(buffer: Buffer): Promise<{ rows: ParsedRow[]; h
     const reg = get(row, 'registration_no');
     const name = get(row, 'student_name');
     const collegeName = get(row, 'college_name');
+    const mobile = get(row, 'student_mobile');
     // Skip completely blank template rows
-    if (!reg && !name && !collegeName) continue;
+    if (!reg && !name && !collegeName && !mobile) continue;
 
     const totalFee = parseNumber(get(row, 'total_applicable_fee'), 0);
     const extraFee = parseNumber(get(row, 'registration_or_extra_fee'), 0);
@@ -322,7 +346,9 @@ async function validateRows(rows: ParsedRow[], scopedCollegeId?: string) {
   const collegeByName = new Map(colleges.map((c) => [c.name.toLowerCase(), c]));
   const sessionByName = new Map(sessions.map((s) => [s.name.toLowerCase(), s]));
   const existingByReg = new Map(existingStudents.map((s) => [s.registrationNo.toUpperCase(), s]));
-  const existingByEmail = new Map(existingStudents.map((s) => [s.email.toLowerCase(), s]));
+  const existingByEmail = new Map(
+    existingStudents.filter((s) => Boolean(s.email)).map((s) => [s.email!.toLowerCase(), s]),
+  );
   const existingReceiptNos = new Set(existingReceipts.map((r) => r.receiptNo.toUpperCase()));
 
   const seenRegsInFile = new Set<string>();
@@ -355,12 +381,13 @@ async function validateRows(rows: ParsedRow[], scopedCollegeId?: string) {
       errors.push(`Course "${row.courseName}" (${row.admissionTypeRaw}) not found in ${college.code}`);
     }
 
-    if (!row.registrationNo) errors.push('Registration_No* is required');
     if (!row.studentName) errors.push('Student_Name* is required');
     if (!row.fatherName) errors.push('Father_Name* is required');
     if (!row.dob) errors.push('DOB* is required');
     if (!row.studentMobile || row.studentMobile.length < 10) errors.push('Valid 10-digit Student_Mobile* required');
-    if (!row.email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(row.email)) errors.push('Valid Email_ID* is required');
+    if (row.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(row.email)) {
+      errors.push('Email_ID must be a valid email address if provided');
+    }
     if (!row.aadharNumber || row.aadharNumber.length !== 12) errors.push('Valid 12-digit Aadhar_Number* required');
 
     if (
@@ -397,8 +424,8 @@ async function validateRows(rows: ParsedRow[], scopedCollegeId?: string) {
       seenEmailsInFile.add(row.email);
     }
 
-    const existingReg = existingByReg.get(row.registrationNo);
-    const existingEmail = existingByEmail.get(row.email);
+    const existingReg = row.registrationNo ? existingByReg.get(row.registrationNo) : undefined;
+    const existingEmail = row.email ? existingByEmail.get(row.email) : undefined;
     if (existingEmail && (!existingReg || existingEmail.id !== existingReg.id)) {
       errors.push(`Email_ID "${row.email}" already belongs to another student`);
     }
@@ -476,6 +503,12 @@ excelRouter.post('/import', requireAdmin, uploadExcel.single('file'), async (req
     const { rows } = await parseWorkbookRows(req.file.buffer);
     const validated = await validateRows(rows, scopedCollegeId);
 
+    const existingRegRows = await prisma.student.findMany({ select: { registrationNo: true } });
+    const usedRegs = new Set(existingRegRows.map((s) => s.registrationNo.toUpperCase()));
+    for (const v of validated) {
+      if (v.row.registrationNo) usedRegs.add(v.row.registrationNo);
+    }
+
     let successCount = 0;
     let skippedCount = 0;
     let failedCount = 0;
@@ -525,7 +558,7 @@ excelRouter.post('/import', requireAdmin, uploadExcel.single('file'), async (req
               motherName: item.row.motherName || null,
               studentMobile: item.row.studentMobile,
               guardianMobile: item.row.guardianMobile || null,
-              email: item.row.email,
+              ...(item.row.email ? { email: item.row.email } : {}),
               abcApaarId: item.row.abcApaarId || null,
               address: item.row.address || null,
               accountStatus: item.row.portalLoginStatus,
@@ -542,6 +575,9 @@ excelRouter.post('/import', requireAdmin, uploadExcel.single('file'), async (req
           continue;
         }
 
+        const assignedRegNo =
+          item.row.registrationNo ||
+          generateUniqueRegistrationNo(item.college.code, item.session.name, item.course.code, usedRegs);
         const tempPass = crypto.randomBytes(4).toString('hex') + 'A1!';
         const passwordHash = await bcrypt.hash(tempPass, 10);
 
@@ -560,9 +596,9 @@ excelRouter.post('/import', requireAdmin, uploadExcel.single('file'), async (req
               courseId: item.course!.id,
               sessionId: item.session!.id,
               studyYear: item.row.studyYear,
-              registrationNo: item.row.registrationNo,
+              registrationNo: assignedRegNo,
               enrollmentNo: item.row.enrollmentNo || null,
-              email: item.row.email,
+              email: item.row.email || null,
               passwordHash,
               mustChangePassword: true,
               accountStatus: item.row.portalLoginStatus,
@@ -708,7 +744,7 @@ excelRouter.post('/import', requireAdmin, uploadExcel.single('file'), async (req
           }
 
           // Link referral relationship if Referred_By_Reg_No exists
-          if (item.row.referredByRegNo && item.row.referredByRegNo !== item.row.registrationNo) {
+          if (item.row.referredByRegNo && item.row.referredByRegNo !== assignedRegNo) {
             const referrer = await tx.student.findUnique({ where: { registrationNo: item.row.referredByRegNo } });
             if (referrer) {
               await tx.referral.create({
@@ -733,7 +769,7 @@ excelRouter.post('/import', requireAdmin, uploadExcel.single('file'), async (req
             collegeName: item.college!.name,
             collegeCity: item.college!.city,
             studentName: item.row.studentName,
-            registrationNo: item.row.registrationNo,
+            registrationNo: assignedRegNo,
             courseName: item.course!.name,
             sessionName: item.session!.name,
             amount: rec.amount,
@@ -749,17 +785,19 @@ excelRouter.post('/import', requireAdmin, uploadExcel.single('file'), async (req
 
         successCount++;
         generatedCredentials.push({
-          registrationNo: item.row.registrationNo,
+          registrationNo: assignedRegNo,
           studentName: item.row.studentName,
-          email: item.row.email,
+          email: item.row.email || '',
           tempPassword: tempPass,
         });
         reportRows.push({
           rowNumber: item.row.rowNumber,
-          registrationNo: item.row.registrationNo,
+          registrationNo: assignedRegNo,
           studentName: item.row.studentName,
           status: 'IMPORTED',
-          message: 'Imported successfully',
+          message: item.row.registrationNo
+            ? 'Imported successfully'
+            : `Imported successfully (Auto-generated Reg No: ${assignedRegNo})`,
         });
       } catch (err) {
         failedCount++;
