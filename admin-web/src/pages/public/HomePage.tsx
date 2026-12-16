@@ -130,7 +130,7 @@ export function HomePage() {
                 Fee Payment Form
               </Link>
               <a
-                href="/downloads/new-indian-campus-student.apk"
+                href="/downloads/new-indian-campus-student.apk?v=1.0.1"
                 download="new-indian-campus-student.apk"
                 className="px-5 py-3 rounded-xl emerald-grad text-white text-sm font-bold shadow-md hover:opacity-95 transition inline-flex items-center gap-1.5"
               >
@@ -366,14 +366,14 @@ export function HomePage() {
 
           <div className="lg:col-span-4 flex flex-col items-start lg:items-end justify-center gap-2.5">
             <a
-              href="/downloads/new-indian-campus-student.apk"
+              href="/downloads/new-indian-campus-student.apk?v=1.0.1"
               download="new-indian-campus-student.apk"
               className="w-full sm:w-auto px-6 py-3.5 rounded-xl gold-grad text-white text-sm font-bold shadow-lg hover:opacity-95 transition inline-flex items-center justify-center gap-2"
             >
               <Download className="w-4 h-4" />
               Download Android APK
             </a>
-            <span className="text-[11px] text-indigo-200">Android 7.0+ · Signed Release Build</span>
+            <span className="text-[11px] text-indigo-200">v1.0.1 · Android 7.0+ · Signed Release Build</span>
           </div>
         </div>
       </section>

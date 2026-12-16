@@ -2,14 +2,14 @@
   "expo": {
     "name": "New Indian Campus",
     "slug": "new-indian-campus",
-    "version": "1.0.0",
+    "version": "1.0.1",
     "orientation": "portrait",
     "icon": "./assets/logo.png",
     "scheme": "newindiancampus",
     "userInterfaceStyle": "light",
     "android": {
       "package": "in.edu.newindiancolleges.student",
-      "versionCode": 1,
+      "versionCode": 2,
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#ffffff"
