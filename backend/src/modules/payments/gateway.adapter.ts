@@ -285,13 +285,18 @@ export class MockSandboxAdapter implements PaymentGatewayAdapter {
  * Config-driven ICICI PG v2 Adapter (supports UAT Sandbox and LIVE Production endpoints).
  */
 export class IciciGatewayAdapter implements PaymentGatewayAdapter {
-  private async postCommandJson(url: string, body: Record<string, unknown>): Promise<Record<string, unknown>> {
-    const separator = url.includes('?') ? '&' : '?';
-    const targetUrl = url.includes('reqType=') ? url : `${url}${separator}reqType=JSON`;
-    const res = await fetch(targetUrl, {
+  private async postCommandForm(url: string, body: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const formBody = new URLSearchParams();
+    for (const [k, v] of Object.entries(body)) {
+      if (v !== undefined && v !== null && v !== '') {
+        formBody.set(k, String(v));
+      }
+    }
+
+    const res = await fetch(url, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: formBody.toString(),
       signal: AbortSignal.timeout(30000),
     });
 
@@ -331,7 +336,7 @@ export class IciciGatewayAdapter implements PaymentGatewayAdapter {
       customerName: cleanName,
       merchantId: creds.merchantId,
       merchantTxnNo,
-      payType: 0,
+      payType: '0',
       returnURL: input.returnUrl,
       transactionType: 'SALE',
       txnDate: formatIciciTxnDateIst(),
@@ -413,7 +418,7 @@ export class IciciGatewayAdapter implements PaymentGatewayAdapter {
       secureHash: generateIciciSecureHash(requestFields, creds.secretKey),
     };
 
-    const rawResponse = await this.postCommandJson(creds.commandUrl, payload);
+    const rawResponse = await this.postCommandForm(creds.commandUrl, payload);
     if (typeof rawResponse.secureHash === 'string' && rawResponse.secureHash) {
       if (!verifyIciciSecureHash(rawResponse, creds.secretKey)) {
         throw new Error('ICICI status response signature verification failed');
@@ -457,7 +462,7 @@ export class IciciGatewayAdapter implements PaymentGatewayAdapter {
       secureHash: generateIciciSecureHash(requestFields, creds.secretKey),
     };
 
-    return this.postCommandJson(creds.commandUrl, payload);
+    return this.postCommandForm(creds.commandUrl, payload);
   }
 
   verifyWebhookSignature(rawBody: string, signatureHeader: string | undefined, collegeSecret?: string): boolean {

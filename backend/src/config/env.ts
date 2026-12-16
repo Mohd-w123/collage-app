@@ -31,11 +31,11 @@ const envSchema = z.object({
   ICICI_UAT_INITIATE_SALE_URL: z
     .string()
     .url()
-    .default('https://pgpayuat.icicibank.com/tsp/pg/api/v2/initiateSale'),
+    .default('https://pgpayuat.icici.bank.in/tsp/pg/api/v2/initiateSale'),
   ICICI_UAT_COMMAND_URL: z
     .string()
     .url()
-    .default('https://pgpayuat.icicibank.com/tsp/pg/api/command'),
+    .default('https://pgpayuat.icici.bank.in/tsp/pg/api/command'),
   ICICI_LIVE_INITIATE_SALE_URL: z
     .string()
     .url()
