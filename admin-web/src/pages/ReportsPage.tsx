@@ -4,6 +4,7 @@ import { api, authenticatedFileUrl } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import { StudentDetailModal } from '../components/StudentDetailModal';
 import { InlineLoader, PageLoader } from '../components/Loader';
+import { Pagination } from '../components/Pagination';
 
 interface AdminStaffRow {
   id: string;
@@ -44,6 +45,8 @@ export function ReportsPage() {
 
   const [selectedStudentId, setSelectedStudentId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(25);
   const [msg, setMsg] = useState('');
   const [errMsg, setErrMsg] = useState('');
 
@@ -69,6 +72,7 @@ export function ReportsPage() {
   }
 
   useEffect(() => {
+    setPage(1);
     load().catch(() => { });
   }, [selectedCollegeId, admin?.role]);
 
@@ -162,54 +166,71 @@ export function ReportsPage() {
       {msg && <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs">{msg}</div>}
       {errMsg && <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs">{errMsg}</div>}
 
-      <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm overflow-x-auto">
-        <div className="flex items-center justify-between mb-3">
+      <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-3">
+        <div className="flex items-center justify-between">
           <h2 className="text-sm font-bold text-slate-900">Issued Payment Receipts ({receipts.length})</h2>
           {loading && receipts.length > 0 && <InlineLoader label="Refreshing..." />}
         </div>
         {loading && receipts.length === 0 ? (
           <PageLoader label="Loading receipts..." className="py-10" />
         ) : (
-          <table className="w-full text-xs text-left">
-            <thead>
-              <tr className="border-b border-slate-200 text-slate-500">
-                <th className="py-2 pr-3">Receipt No</th>
-                <th className="py-2 px-3">Student</th>
-                <th className="py-2 px-3">College</th>
-                <th className="py-2 px-3">Mode</th>
-                <th className="py-2 px-3">Amount</th>
-                <th className="py-2 pl-3">PDF</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {receipts.map((r) => (
-                <tr key={r.id}>
-                  <td className="py-2.5 pr-3 font-mono font-bold text-indigo-700">{r.receiptNo}</td>
-                  <td className="py-2.5 px-3">
-                    <button
-                      type="button"
-                      onClick={() => setSelectedStudentId(r.student.id)}
-                      className="font-semibold text-indigo-700 hover:underline"
-                    >
-                      {r.student.studentName}
-                    </button>{' '}
-                    <span className="text-slate-500">({r.student.registrationNo})</span>
-                  </td>
-                  <td className="py-2.5 px-3">{r.college.code}</td>
-                  <td className="py-2.5 px-3">{r.paymentMode}</td>
-                  <td className="py-2.5 px-3 font-bold">₹{r.amount.toLocaleString('en-IN')}</td>
-                  <td className="py-2.5 pl-3">
-                    <a href={authenticatedFileUrl(`/receipts/${r.id}/pdf`)} target="_blank" rel="noreferrer" className="px-2.5 py-1 rounded-lg bg-slate-100 text-indigo-700 font-semibold">
-                      PDF ↗
-                    </a>
-                  </td>
-                </tr>
-              ))}
-              {!loading && receipts.length === 0 && (
-                <tr><td colSpan={6} className="py-6 text-center text-slate-500">No live or counter receipts issued yet.</td></tr>
-              )}
-            </tbody>
-          </table>
+          <>
+            <div className="overflow-auto max-h-[60vh] rounded-xl border border-slate-100">
+              <table className="w-full min-w-[680px] text-xs text-left">
+                <thead className="sticky top-0 z-10 bg-slate-50 shadow-[0_1px_0_0_#e2e8f0]">
+                  <tr className="text-slate-500">
+                    <th className="py-2.5 px-3">Receipt No</th>
+                    <th className="py-2.5 px-3">Student</th>
+                    <th className="py-2.5 px-3">College</th>
+                    <th className="py-2.5 px-3">Mode</th>
+                    <th className="py-2.5 px-3">Amount</th>
+                    <th className="py-2.5 px-3">PDF</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {receipts.slice((page - 1) * pageSize, page * pageSize).map((r) => (
+                    <tr key={r.id} className="hover:bg-slate-50">
+                      <td className="py-2.5 px-3 font-mono font-bold text-indigo-700">{r.receiptNo}</td>
+                      <td className="py-2.5 px-3">
+                        <button
+                          type="button"
+                          onClick={() => setSelectedStudentId(r.student.id)}
+                          className="font-semibold text-indigo-700 hover:underline"
+                        >
+                          {r.student.studentName}
+                        </button>{' '}
+                        <span className="text-slate-500">({r.student.registrationNo})</span>
+                      </td>
+                      <td className="py-2.5 px-3">{r.college.code}</td>
+                      <td className="py-2.5 px-3">{r.paymentMode}</td>
+                      <td className="py-2.5 px-3 font-bold">₹{r.amount.toLocaleString('en-IN')}</td>
+                      <td className="py-2.5 px-3">
+                        <a href={authenticatedFileUrl(`/receipts/${r.id}/pdf`)} target="_blank" rel="noreferrer" className="px-2.5 py-1 rounded-lg bg-slate-100 text-indigo-700 font-semibold">
+                          PDF ↗
+                        </a>
+                      </td>
+                    </tr>
+                  ))}
+                  {!loading && receipts.length === 0 && (
+                    <tr><td colSpan={6} className="py-6 text-center text-slate-500">No live or counter receipts issued yet.</td></tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+            {receipts.length > 0 && (
+              <Pagination
+                page={page}
+                pageSize={pageSize}
+                total={receipts.length}
+                onPageChange={setPage}
+                onPageSizeChange={(sz) => {
+                  setPageSize(sz);
+                  setPage(1);
+                }}
+                itemLabel="receipts"
+              />
+            )}
+          </>
         )}
       </div>
 

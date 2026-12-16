@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { api } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import { InlineLoader, PageLoader } from '../components/Loader';
+import { Pagination } from '../components/Pagination';
 
 export function EnquiriesPage() {
   const { selectedCollegeId } = useAuth();
@@ -12,6 +13,8 @@ export function EnquiriesPage() {
   const [courses, setCourses] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(25);
   const [form, setForm] = useState({ collegeId: '', courseId: '', studentName: '', mobile: '', email: '', notes: '' });
 
   async function load() {
@@ -37,6 +40,7 @@ export function EnquiriesPage() {
   }, []);
 
   useEffect(() => {
+    setPage(1);
     load().catch(() => {});
   }, [selectedCollegeId]);
 
@@ -81,7 +85,7 @@ export function EnquiriesPage() {
         </button>
       </form>
 
-      <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm overflow-x-auto space-y-2">
+      <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-3">
         <div className="flex items-center justify-between">
           <h2 className="text-sm font-bold text-slate-900">Enquiries ({enquiries.length})</h2>
           {loading && enquiries.length > 0 && <InlineLoader label="Refreshing..." />}
@@ -89,61 +93,78 @@ export function EnquiriesPage() {
         {loading && enquiries.length === 0 ? (
           <PageLoader label="Loading enquiries..." className="py-10" />
         ) : (
-          <table className="w-full text-xs text-left">
-            <thead>
-              <tr className="border-b border-slate-200 text-slate-500">
-                <th className="py-2 pr-3">Applicant</th>
-                <th className="py-2 px-3">Institute &amp; Course</th>
-                <th className="py-2 px-3">Status</th>
-                <th className="py-2 pl-3">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {enquiries.map((eq) => (
-                <tr key={eq.id}>
-                  <td className="py-2.5 pr-3">
-                    <div className="font-semibold text-slate-900">{eq.studentName}</div>
-                    <div className="text-slate-500">{eq.mobile} {eq.email ? `· ${eq.email}` : ''}</div>
-                  </td>
-                  <td className="py-2.5 px-3">{eq.college.code} · {eq.course.name}</td>
-                  <td className="py-2.5 px-3">
-                    <select value={eq.status} onChange={(e) => updateStatus(eq.id, e.target.value)} className="px-2 py-1 rounded-lg border border-slate-200">
-                      <option value="NEW">NEW</option>
-                      <option value="FOLLOW_UP">FOLLOW_UP</option>
-                      <option value="CONVERTED">CONVERTED</option>
-                      <option value="CLOSED">CLOSED</option>
-                    </select>
-                  </td>
-                  <td className="py-2.5 pl-3">
-                    {eq.status !== 'CONVERTED' && (
-                      <button
-                        onClick={() =>
-                          navigate('/admin/students', {
-                            state: {
-                              prefill: {
-                                enquiryId: eq.id,
-                                collegeId: eq.collegeId,
-                                courseId: eq.courseId,
-                                studentName: eq.studentName,
-                                mobile: eq.mobile,
-                                email: eq.email || '',
-                              },
-                            },
-                          })
-                        }
-                        className="px-3 py-1 rounded-lg brand-grad text-white font-semibold"
-                      >
-                        Convert to Admission →
-                      </button>
-                    )}
-                  </td>
-                </tr>
-              ))}
-              {!loading && enquiries.length === 0 && (
-                <tr><td colSpan={4} className="py-6 text-center text-slate-500">No enquiries recorded yet.</td></tr>
-              )}
-            </tbody>
-          </table>
+          <>
+            <div className="overflow-auto max-h-[60vh] rounded-xl border border-slate-100">
+              <table className="w-full min-w-[640px] text-xs text-left">
+                <thead className="sticky top-0 z-10 bg-slate-50 shadow-[0_1px_0_0_#e2e8f0]">
+                  <tr className="text-slate-500">
+                    <th className="py-2.5 px-3">Applicant</th>
+                    <th className="py-2.5 px-3">Institute &amp; Course</th>
+                    <th className="py-2.5 px-3">Status</th>
+                    <th className="py-2.5 px-3">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {enquiries.slice((page - 1) * pageSize, page * pageSize).map((eq) => (
+                    <tr key={eq.id} className="hover:bg-slate-50">
+                      <td className="py-2.5 px-3">
+                        <div className="font-semibold text-slate-900">{eq.studentName}</div>
+                        <div className="text-slate-500">{eq.mobile} {eq.email ? `· ${eq.email}` : ''}</div>
+                      </td>
+                      <td className="py-2.5 px-3">{eq.college.code} · {eq.course.name}</td>
+                      <td className="py-2.5 px-3">
+                        <select value={eq.status} onChange={(e) => updateStatus(eq.id, e.target.value)} className="px-2 py-1 rounded-lg border border-slate-200">
+                          <option value="NEW">NEW</option>
+                          <option value="FOLLOW_UP">FOLLOW_UP</option>
+                          <option value="CONVERTED">CONVERTED</option>
+                          <option value="CLOSED">CLOSED</option>
+                        </select>
+                      </td>
+                      <td className="py-2.5 px-3">
+                        {eq.status !== 'CONVERTED' && (
+                          <button
+                            onClick={() =>
+                              navigate('/admin/students', {
+                                state: {
+                                  prefill: {
+                                    enquiryId: eq.id,
+                                    collegeId: eq.collegeId,
+                                    courseId: eq.courseId,
+                                    studentName: eq.studentName,
+                                    mobile: eq.mobile,
+                                    email: eq.email || '',
+                                  },
+                                },
+                              })
+                            }
+                            className="px-3 py-1 rounded-lg brand-grad text-white font-semibold"
+                          >
+                            Convert to Admission →
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                  {!loading && enquiries.length === 0 && (
+                    <tr><td colSpan={4} className="py-6 text-center text-slate-500">No enquiries recorded yet.</td></tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+            {enquiries.length > 0 && (
+              <Pagination
+                page={page}
+                pageSize={pageSize}
+                total={enquiries.length}
+                onPageChange={setPage}
+                onPageSizeChange={(sz) => {
+                  setPageSize(sz);
+                  setPage(1);
+                }}
+                itemLabel="enquiries"
+              />
+            )}
+          </>
         )}
       </div>
     </div>

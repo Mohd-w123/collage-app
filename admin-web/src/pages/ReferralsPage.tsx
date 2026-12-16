@@ -3,6 +3,7 @@ import { api } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import { StudentDetailModal } from '../components/StudentDetailModal';
 import { InlineLoader, PageLoader } from '../components/Loader';
+import { Pagination } from '../components/Pagination';
 
 export function ReferralsPage() {
   const { selectedCollegeId } = useAuth();
@@ -11,6 +12,8 @@ export function ReferralsPage() {
   const [selectedStudentId, setSelectedStudentId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(25);
 
   async function load() {
     setLoading(true);
@@ -28,6 +31,7 @@ export function ReferralsPage() {
   }
 
   useEffect(() => {
+    setPage(1);
     load().catch((e) => setError(e.message));
   }, [selectedCollegeId]);
 
@@ -50,64 +54,81 @@ export function ReferralsPage() {
 
       {error && <div className="p-3 rounded-xl bg-rose-50 text-rose-700 text-xs">{error}</div>}
 
-      <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm overflow-x-auto">
-          <div className="flex items-center justify-between mb-3">
-            <h2 className="text-sm font-bold text-slate-900">Referral History &amp; Approvals</h2>
+      <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-3">
+          <div className="flex items-center justify-between">
+            <h2 className="text-sm font-bold text-slate-900">Referral History &amp; Approvals ({referrals.length})</h2>
             {loading && referrals.length > 0 && <InlineLoader label="Refreshing..." />}
           </div>
           {loading && referrals.length === 0 ? (
             <PageLoader label="Loading referrals..." className="py-10" />
           ) : (
-            <table className="w-full text-xs text-left">
-              <thead>
-                <tr className="border-b border-slate-200 text-slate-500">
-                  <th className="py-2 pr-3">Referring Student (Gets Waiver)</th>
-                  <th className="py-2 px-3">New Admitted Student</th>
-                  <th className="py-2 px-3">Waiver</th>
-                  <th className="py-2 pl-3">Status / Action</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {referrals.map((r) => (
-                  <tr key={r.id}>
-                    <td className="py-2.5 pr-3">
-                      <button
-                        type="button"
-                        onClick={() => setSelectedStudentId(r.referrerStudent.id)}
-                        className="font-semibold text-indigo-700 hover:underline text-left"
-                      >
-                        {r.referrerStudent.studentName}
-                      </button>
-                      <div className="font-mono text-slate-500">{r.referrerStudent.registrationNo}</div>
-                    </td>
-                    <td className="py-2.5 px-3">
-                      <button
-                        type="button"
-                        onClick={() => setSelectedStudentId(r.referredStudent.id)}
-                        className="font-medium text-indigo-700 hover:underline text-left"
-                      >
-                        {r.referredStudent.studentName}
-                      </button>
-                      <div className="font-mono text-slate-500">{r.referredStudent.registrationNo}</div>
-                    </td>
-                    <td className="py-2.5 px-3 font-bold">₹{r.waiverAmount.toLocaleString('en-IN')}</td>
-                    <td className="py-2.5 pl-3">
-                      {r.status === 'PENDING' ? (
-                        <div className="flex gap-1.5">
-                          <button onClick={() => review(r.id, 'APPROVED')} className="px-2.5 py-1 rounded-lg emerald-grad text-white font-semibold">Approve</button>
-                          <button onClick={() => review(r.id, 'REJECTED')} className="px-2.5 py-1 rounded-lg bg-rose-100 text-rose-700 font-semibold">Reject</button>
-                        </div>
-                      ) : (
-                        <span className={`font-semibold ${r.status === 'APPROVED' ? 'text-emerald-600' : 'text-rose-600'}`}>{r.status}</span>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-                  {!loading && referrals.length === 0 && (
-                <tr><td colSpan={4} className="py-6 text-center text-slate-500">No referrals recorded yet.</td></tr>
-            )}
-              </tbody>
-            </table>
+            <>
+              <div className="overflow-auto max-h-[60vh] rounded-xl border border-slate-100">
+                <table className="w-full min-w-[640px] text-xs text-left">
+                  <thead className="sticky top-0 z-10 bg-slate-50 shadow-[0_1px_0_0_#e2e8f0]">
+                    <tr className="text-slate-500">
+                      <th className="py-2.5 px-3">Referring Student (Gets Waiver)</th>
+                      <th className="py-2.5 px-3">New Admitted Student</th>
+                      <th className="py-2.5 px-3">Waiver</th>
+                      <th className="py-2.5 px-3">Status / Action</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {referrals.slice((page - 1) * pageSize, page * pageSize).map((r) => (
+                      <tr key={r.id} className="hover:bg-slate-50">
+                        <td className="py-2.5 px-3">
+                          <button
+                            type="button"
+                            onClick={() => setSelectedStudentId(r.referrerStudent.id)}
+                            className="font-semibold text-indigo-700 hover:underline text-left"
+                          >
+                            {r.referrerStudent.studentName}
+                          </button>
+                          <div className="font-mono text-slate-500">{r.referrerStudent.registrationNo}</div>
+                        </td>
+                        <td className="py-2.5 px-3">
+                          <button
+                            type="button"
+                            onClick={() => setSelectedStudentId(r.referredStudent.id)}
+                            className="font-medium text-indigo-700 hover:underline text-left"
+                          >
+                            {r.referredStudent.studentName}
+                          </button>
+                          <div className="font-mono text-slate-500">{r.referredStudent.registrationNo}</div>
+                        </td>
+                        <td className="py-2.5 px-3 font-bold">₹{r.waiverAmount.toLocaleString('en-IN')}</td>
+                        <td className="py-2.5 px-3">
+                          {r.status === 'PENDING' ? (
+                            <div className="flex gap-1.5">
+                              <button onClick={() => review(r.id, 'APPROVED')} className="px-2.5 py-1 rounded-lg emerald-grad text-white font-semibold">Approve</button>
+                              <button onClick={() => review(r.id, 'REJECTED')} className="px-2.5 py-1 rounded-lg bg-rose-100 text-rose-700 font-semibold">Reject</button>
+                            </div>
+                          ) : (
+                            <span className={`font-semibold ${r.status === 'APPROVED' ? 'text-emerald-600' : 'text-rose-600'}`}>{r.status}</span>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                      {!loading && referrals.length === 0 && (
+                    <tr><td colSpan={4} className="py-6 text-center text-slate-500">No referrals recorded yet.</td></tr>
+                )}
+                  </tbody>
+                </table>
+              </div>
+              {referrals.length > 0 && (
+                <Pagination
+                  page={page}
+                  pageSize={pageSize}
+                  total={referrals.length}
+                  onPageChange={setPage}
+                  onPageSizeChange={(sz) => {
+                    setPageSize(sz);
+                    setPage(1);
+                  }}
+                  itemLabel="referrals"
+                />
+              )}
+            </>
           )}
       </div>
 

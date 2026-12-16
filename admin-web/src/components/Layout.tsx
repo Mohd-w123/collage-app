@@ -47,10 +47,10 @@ export function Layout({ children }: { children: React.ReactNode }) {
   }, []);
 
   return (
-    <div className="min-h-screen bg-slate-100 flex flex-col lg:flex-row">
+    <div className="min-h-screen lg:h-screen lg:overflow-hidden bg-slate-100 flex flex-col lg:flex-row">
       <TopProgressBar />
       {/* Sidebar */}
-      <aside className="w-full lg:w-72 bg-white border-r border-slate-200 p-4 flex flex-col justify-between gap-4 shrink-0">
+      <aside className="w-full lg:w-72 lg:h-screen lg:overflow-y-auto bg-white border-r border-slate-200 p-4 flex flex-col justify-between gap-4 shrink-0">
         <div className="space-y-4">
           <div className="p-3.5 rounded-2xl brand-grad text-white space-y-2.5 shadow-sm">
             <div className="flex items-center justify-between gap-2">
@@ -134,7 +134,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
       </aside>
 
       {/* Main Content */}
-      <main className="flex-1 p-4 md:p-6 overflow-x-hidden">
+      <main className="flex-1 min-w-0 lg:h-screen lg:overflow-y-auto overflow-x-hidden p-4 md:p-6">
         <div className="max-w-7xl mx-auto">{children}</div>
       </main>
     </div>

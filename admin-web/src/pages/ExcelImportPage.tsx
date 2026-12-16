@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Upload, Download, Loader2 } from 'lucide-react';
 import { api, authenticatedFileUrl } from '../lib/api';
 import { InlineLoader } from '../components/Loader';
+import { Pagination } from '../components/Pagination';
 
 export function ExcelImportPage() {
   const [file, setFile] = useState<File | null>(null);
@@ -12,6 +13,8 @@ export function ExcelImportPage() {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [loadingBatches, setLoadingBatches] = useState(true);
+  const [previewPage, setPreviewPage] = useState(1);
+  const [previewPageSize, setPreviewPageSize] = useState(25);
 
   async function loadBatches() {
     setLoadingBatches(true);
@@ -37,6 +40,7 @@ export function ExcelImportPage() {
       fd.append('file', file);
       const res = await api.post('/admin/excel/preview', fd);
       setPreview(res);
+      setPreviewPage(1);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Preview failed');
     } finally {
@@ -134,13 +138,13 @@ export function ExcelImportPage() {
               <div className="p-3 rounded-xl bg-amber-50 text-amber-800">Duplicates: <strong>{preview.duplicateCount}</strong></div>
               <div className="p-3 rounded-xl bg-rose-50 text-rose-800">Errors: <strong>{preview.errorCount}</strong></div>
             </div>
-            <div className="max-h-60 overflow-y-auto text-xs border border-slate-200 rounded-xl">
-              <table className="w-full text-left">
-                <thead className="bg-slate-50 text-slate-500">
+            <div className="max-h-72 overflow-auto text-xs border border-slate-200 rounded-xl">
+              <table className="w-full min-w-[640px] text-left">
+                <thead className="sticky top-0 z-10 bg-slate-50 text-slate-500 shadow-[0_1px_0_0_#e2e8f0]">
                   <tr><th className="p-2">Row</th><th className="p-2">Reg No</th><th className="p-2">Enrollment No</th><th className="p-2">Name</th><th className="p-2">Receipts</th><th className="p-2">Validation</th></tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {preview.rows.map((r: any) => (
+                  {preview.rows.slice((previewPage - 1) * previewPageSize, previewPage * previewPageSize).map((r: any) => (
                     <tr key={r.rowNumber}>
                       <td className="p-2">{r.rowNumber}</td>
                       <td className="p-2 font-mono">{r.registrationNo || <span className="text-slate-400 italic">Auto-generated</span>}</td>
@@ -159,6 +163,19 @@ export function ExcelImportPage() {
                 </tbody>
               </table>
             </div>
+            {preview.rows.length > 0 && (
+              <Pagination
+                page={previewPage}
+                pageSize={previewPageSize}
+                total={preview.rows.length}
+                onPageChange={setPreviewPage}
+                onPageSizeChange={(sz) => {
+                  setPreviewPageSize(sz);
+                  setPreviewPage(1);
+                }}
+                itemLabel="preview rows"
+              />
+            )}
           </div>
         )}
 

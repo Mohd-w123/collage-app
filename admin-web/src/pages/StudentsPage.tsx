@@ -7,6 +7,7 @@ import { StudentSearchSelect } from '../components/StudentSearchSelect';
 import { StudentDetailModal } from '../components/StudentDetailModal';
 import { EditStudentModal } from '../components/EditStudentModal';
 import { InlineLoader, PageLoader } from '../components/Loader';
+import { Pagination } from '../components/Pagination';
 
 interface StudentRow {
   id: string;
@@ -55,7 +56,11 @@ export function StudentsPage() {
   const [courses, setCourses] = useState<Course[]>([]);
   const [sessions, setSessions] = useState<Session[]>([]);
   const [search, setSearch] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(25);
+  const [totalStudents, setTotalStudents] = useState(0);
   const [showAddModal, setShowAddModal] = useState(Boolean(prefill));
   const [selectedStudentId, setSelectedStudentId] = useState<string | null>(null);
   const [editStudentId, setEditStudentId] = useState<string | null>(null);
@@ -109,9 +114,15 @@ export function StudentsPage() {
       const params = new URLSearchParams();
       if (selectedCollegeId && selectedCollegeId !== 'ALL') params.set('collegeId', selectedCollegeId);
       if (statusFilter !== 'ALL') params.set('accountStatus', statusFilter);
-      if (search.trim()) params.set('search', search.trim());
-      const res = await api.get<{ students: StudentRow[] }>(`/admin/students?${params.toString()}`);
+      if (debouncedSearch.trim()) params.set('search', debouncedSearch.trim());
+      params.set('page', String(page));
+      params.set('limit', String(pageSize));
+      const res = await api.get<{
+        students: StudentRow[];
+        pagination?: { page: number; limit: number; total: number; totalPages: number };
+      }>(`/admin/students?${params.toString()}`);
       setStudents(res.students);
+      setTotalStudents(res.pagination?.total ?? res.students.length);
     } finally {
       setLoading(false);
     }
@@ -135,8 +146,20 @@ export function StudentsPage() {
   }, []);
 
   useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearch(search);
+      setPage(1);
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [search]);
+
+  useEffect(() => {
+    setPage(1);
+  }, [selectedCollegeId]);
+
+  useEffect(() => {
     loadStudents().catch((e) => setError(e.message));
-  }, [selectedCollegeId, statusFilter, search]);
+  }, [selectedCollegeId, statusFilter, debouncedSearch, page, pageSize]);
 
   useEffect(() => {
     setSelectedDocFiles({});
@@ -578,7 +601,14 @@ export function StudentsPage() {
               className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-300"
             />
           </div>
-          <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="px-3 py-2 rounded-xl border border-slate-300">
+          <select
+            value={statusFilter}
+            onChange={(e) => {
+              setStatusFilter(e.target.value);
+              setPage(1);
+            }}
+            className="px-3 py-2 rounded-xl border border-slate-300"
+          >
             <option value="ALL">All Statuses</option>
             <option value="ACTIVE">Active Only</option>
             <option value="DROPOUT">Dropout Only</option>
@@ -587,24 +617,24 @@ export function StudentsPage() {
           {loading && students.length > 0 && <InlineLoader label="Updating..." className="px-2" />}
         </div>
 
-        <div className="overflow-x-auto">
+        <div className="overflow-auto max-h-[64vh] rounded-xl border border-slate-100">
           {loading && students.length === 0 ? (
             <PageLoader label="Loading students..." className="py-10" />
           ) : (
-            <table className="w-full text-xs text-left">
-              <thead>
-                <tr className="border-b border-slate-200 text-slate-500">
-                  <th className="py-2.5 pr-3">Student &amp; Reg No</th>
+            <table className="w-full min-w-[780px] text-xs text-left">
+              <thead className="sticky top-0 z-10 bg-slate-50 shadow-[0_1px_0_0_#e2e8f0]">
+                <tr className="text-slate-500">
+                  <th className="py-2.5 px-3">Student &amp; Reg No</th>
                   <th className="py-2.5 px-3">Institute &amp; Course</th>
                   <th className="py-2.5 px-3">Pending Fee</th>
                   <th className="py-2.5 px-3">Docs Status</th>
-                  <th className="py-2.5 pl-3">Account Controls</th>
+                  <th className="py-2.5 px-3">Account Controls</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {students.map((s) => (
                   <tr key={s.id} className="hover:bg-slate-50">
-                    <td className="py-3 pr-3">
+                    <td className="py-3 px-3">
                       <button
                         type="button"
                         onClick={() => openDetails(s.id)}
@@ -679,6 +709,20 @@ export function StudentsPage() {
             </table>
           )}
         </div>
+
+        {totalStudents > 0 && (
+          <Pagination
+            page={page}
+            pageSize={pageSize}
+            total={totalStudents}
+            onPageChange={setPage}
+            onPageSizeChange={(sz) => {
+              setPageSize(sz);
+              setPage(1);
+            }}
+            itemLabel="students"
+          />
+        )}
       </div>
 
       <StudentDetailModal studentId={selectedStudentId} onClose={() => setSelectedStudentId(null)} onUpdated={() => loadStudents().catch(() => { })} />

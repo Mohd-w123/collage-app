@@ -24,37 +24,46 @@ adminStudentsRouter.get('/', requireAdmin, async (req, res, next) => {
     const courseId = req.query.courseId as string | undefined;
     const status = req.query.accountStatus as AccountStatus | undefined;
     const search = (req.query.search as string | undefined)?.trim();
+    const hasPagination = req.query.page !== undefined || req.query.limit !== undefined;
+    const page = Math.max(1, Number(req.query.page) || 1);
+    const limit = Math.min(200, Math.max(1, Number(req.query.limit) || 25));
 
-    const students = await prisma.student.findMany({
-      where: {
-        ...(scopedCollegeId ? { collegeId: scopedCollegeId } : {}),
-        ...(courseId ? { courseId } : {}),
-        ...(status ? { accountStatus: status } : {}),
-        ...(search
-          ? {
-            OR: [
-              { registrationNo: { contains: search, mode: 'insensitive' } },
-              { enrollmentNo: { contains: search, mode: 'insensitive' } },
-              { studentName: { contains: search, mode: 'insensitive' } },
-              { email: { contains: search, mode: 'insensitive' } },
-              { studentMobile: { contains: search, mode: 'insensitive' } },
-              { guardianMobile: { contains: search, mode: 'insensitive' } },
-            ],
-          }
-          : {}),
-      },
-      include: {
-        college: { select: { id: true, code: true, name: true } },
-        course: { select: { id: true, name: true, code: true, admissionType: true } },
-        session: { select: { id: true, name: true } },
-        documents: { select: { status: true } },
-        ledgerEntries: {
-          where: { isStudentVisible: true },
-          select: { amount: true, direction: true },
+    const where = {
+      ...(scopedCollegeId ? { collegeId: scopedCollegeId } : {}),
+      ...(courseId ? { courseId } : {}),
+      ...(status ? { accountStatus: status } : {}),
+      ...(search
+        ? {
+          OR: [
+            { registrationNo: { contains: search, mode: 'insensitive' as const } },
+            { enrollmentNo: { contains: search, mode: 'insensitive' as const } },
+            { studentName: { contains: search, mode: 'insensitive' as const } },
+            { email: { contains: search, mode: 'insensitive' as const } },
+            { studentMobile: { contains: search, mode: 'insensitive' as const } },
+            { guardianMobile: { contains: search, mode: 'insensitive' as const } },
+          ],
+        }
+        : {}),
+    };
+
+    const [total, students] = await Promise.all([
+      hasPagination ? prisma.student.count({ where }) : Promise.resolve(0),
+      prisma.student.findMany({
+        where,
+        include: {
+          college: { select: { id: true, code: true, name: true } },
+          course: { select: { id: true, name: true, code: true, admissionType: true } },
+          session: { select: { id: true, name: true } },
+          documents: { select: { status: true } },
+          ledgerEntries: {
+            where: { isStudentVisible: true },
+            select: { amount: true, direction: true },
+          },
         },
-      },
-      orderBy: { createdAt: 'desc' },
-    });
+        orderBy: { createdAt: 'desc' },
+        ...(hasPagination ? { skip: (page - 1) * limit, take: limit } : {}),
+      }),
+    ]);
 
     const items = students.map((st) => {
       let debits = 0;
@@ -78,7 +87,19 @@ adminStudentsRouter.get('/', requireAdmin, async (req, res, next) => {
       };
     });
 
-    res.json({ students: items });
+    res.json({
+      students: items,
+      ...(hasPagination
+        ? {
+            pagination: {
+              page,
+              limit,
+              total,
+              totalPages: Math.max(1, Math.ceil(total / limit)),
+            },
+          }
+        : {}),
+    });
   } catch (err) {
     next(err);
   }
