@@ -590,7 +590,8 @@ export function StudentsPage() {
       )}
 
       {/* Search & Filter */}
-      <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-3">
+      <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm flex flex-col justify-between gap-3 min-h-[calc(100vh-13rem)]">
+        <div className="space-y-3">
         <div className="flex flex-wrap gap-2 text-xs">
           <div className="relative flex-1 min-w-[220px]">
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
@@ -617,12 +618,12 @@ export function StudentsPage() {
           {loading && students.length > 0 && <InlineLoader label="Updating..." className="px-2" />}
         </div>
 
-        <div className="overflow-auto max-h-[64vh] rounded-xl border border-slate-100">
+        <div className="overflow-x-auto rounded-xl border border-slate-100">
           {loading && students.length === 0 ? (
             <PageLoader label="Loading students..." className="py-10" />
           ) : (
             <table className="w-full min-w-[780px] text-xs text-left">
-              <thead className="sticky top-0 z-10 bg-slate-50 shadow-[0_1px_0_0_#e2e8f0]">
+              <thead className="bg-slate-50 border-b border-slate-200">
                 <tr className="text-slate-500">
                   <th className="py-2.5 px-3">Student &amp; Reg No</th>
                   <th className="py-2.5 px-3">Institute &amp; Course</th>
@@ -708,6 +709,7 @@ export function StudentsPage() {
               </tbody>
             </table>
           )}
+        </div>
         </div>
 
         {totalStudents > 0 && (

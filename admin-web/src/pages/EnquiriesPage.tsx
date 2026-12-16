@@ -94,9 +94,9 @@ export function EnquiriesPage() {
           <PageLoader label="Loading enquiries..." className="py-10" />
         ) : (
           <>
-            <div className="overflow-auto max-h-[60vh] rounded-xl border border-slate-100">
+            <div className="overflow-x-auto rounded-xl border border-slate-100">
               <table className="w-full min-w-[640px] text-xs text-left">
-                <thead className="sticky top-0 z-10 bg-slate-50 shadow-[0_1px_0_0_#e2e8f0]">
+                <thead className="bg-slate-50 border-b border-slate-200">
                   <tr className="text-slate-500">
                     <th className="py-2.5 px-3">Applicant</th>
                     <th className="py-2.5 px-3">Institute &amp; Course</th>

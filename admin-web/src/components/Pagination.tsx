@@ -33,7 +33,7 @@ export function Pagination({
   total,
   onPageChange,
   onPageSizeChange,
-  pageSizeOptions = [10, 25, 50, 100],
+  pageSizeOptions = [5, 10, 25, 50, 100],
   itemLabel = 'records',
 }: PaginationProps) {
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
