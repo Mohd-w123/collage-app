@@ -81,6 +81,11 @@ describe('Backend API & Gateway Adapter Smoke Tests', () => {
       .post('/api/payments/icici/webhook')
       .send({ gatewayOrderId: 'ORD_1', gatewayPaymentId: 'PAY_1', status: 'SUCCESS' });
     expect(res.status).toBe(401);
+
+    const settlementRes = await request(app)
+      .post('/api/payments/icici/settlement-advice')
+      .send({ merchantTxnNo: '' });
+    expect(settlementRes.status).toBe(400);
   });
 
   it('creates college-routed mock gateway order and verifies HMAC signature', async () => {

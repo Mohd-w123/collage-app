@@ -794,6 +794,68 @@ paymentsWebhookRouter.post('/icici/webhook', async (req, res, next) => {
   }
 });
 
+// 5b. ICICI Payment Gateway Settlement Advice Webhook (Spec Chapter 9, pages 29-31)
+paymentsWebhookRouter.post('/icici/settlement-advice', async (req, res, next) => {
+  try {
+    const bodyObj = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+    const merchantTxnNo = typeof bodyObj.merchantTxnNo === 'string' ? bodyObj.merchantTxnNo.trim() : '';
+    const settlementID = typeof bodyObj.settlementID === 'string' ? bodyObj.settlementID.trim() : '';
+
+    if (!merchantTxnNo || !settlementID) {
+      throw new AppError(400, 'merchantTxnNo and settlementID are required');
+    }
+
+    const txn = await prisma.paymentTransaction.findUnique({
+      where: { gatewayOrderId: merchantTxnNo },
+      include: { college: true },
+    });
+    if (!txn) {
+      throw new AppError(404, 'Payment transaction not found');
+    }
+
+    const creds = resolveCollegeIciciCredentials(toCollegeGatewayConfig(txn.college));
+    if (!verifyIciciSecureHash(bodyObj, creds.secretKey)) {
+      throw new AppError(401, 'Invalid ICICI Settlement Advice secureHash');
+    }
+
+    const existingPayload =
+      txn.rawWebhookPayload && typeof txn.rawWebhookPayload === 'object' && !Array.isArray(txn.rawWebhookPayload)
+        ? (txn.rawWebhookPayload as Record<string, unknown>)
+        : {};
+
+    await prisma.$transaction([
+      prisma.paymentTransaction.update({
+        where: { id: txn.id },
+        data: {
+          rawWebhookPayload: {
+            ...existingPayload,
+            settlementAdvice: bodyObj,
+          } as any,
+        },
+      }),
+      prisma.auditLog.create({
+        data: {
+          actorType: 'ICICI_PG',
+          actorId: String(bodyObj.merchantId || creds.merchantId),
+          collegeId: txn.collegeId,
+          action: 'ICICI_SETTLEMENT_ADVICE',
+          entityType: 'PaymentTransaction',
+          entityId: txn.id,
+          metadata: bodyObj as any,
+        },
+      }),
+    ]);
+
+    res.status(200).json({
+      ok: true,
+      merchantTxnNo,
+      settlementID,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
 // 5. Authenticated Receipt PDF Download (Student own OR Scoped Admin)
 sharedReceiptsRouter.get('/:id/pdf', async (req, res, next) => {
   try {
