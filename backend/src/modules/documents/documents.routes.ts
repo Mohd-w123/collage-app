@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
-import { Router } from 'express';
+import { NextFunction, Request, Response, Router } from 'express';
+import jwt from 'jsonwebtoken';
 import multer from 'multer';
 import { z } from 'zod';
 import { AdminRole, DocumentStatus } from '@prisma/client';
@@ -20,6 +21,19 @@ const uploadDoc = multer({
   limits: { fileSize: MAX_FILE_BYTES },
 });
 
+function handleSingleFileUpload(req: Request, res: Response, next: NextFunction) {
+  uploadDoc.single('file')(req, res, (err: unknown) => {
+    if (err instanceof multer.MulterError) {
+      if (err.code === 'LIMIT_FILE_SIZE') {
+        return next(new AppError(400, 'File exceeds maximum 3 MB upload limit'));
+      }
+      return next(new AppError(400, err.message));
+    }
+    if (err) return next(err);
+    next();
+  });
+}
+
 function detectMimeFromMagicBytes(buf: Buffer): { mime: 'application/pdf' | 'image/jpeg' | 'image/png'; ext: string } | null {
   if (buf.length < 4) return null;
   // PDF: %PDF
@@ -37,6 +51,127 @@ function detectMimeFromMagicBytes(buf: Buffer): { mime: 'application/pdf' | 'ima
   return null;
 }
 
+async function buildStudentDocumentChecklist(student: { id: string; collegeId: string; courseId: string }) {
+  const [rules, uploads] = await Promise.all([
+    prisma.courseDocumentRule.findMany({
+      where: { collegeId: student.collegeId, courseId: student.courseId, isEnabled: true },
+      include: { documentType: true },
+      orderBy: [{ isMandatory: 'desc' }, { documentType: { name: 'asc' } }],
+    }),
+    prisma.studentDocument.findMany({
+      where: { studentId: student.id },
+      include: { documentType: true },
+    }),
+  ]);
+
+  const uploadMap = new Map(uploads.map((u) => [u.documentTypeId, u]));
+  const checklist = rules.map((r) => {
+    const up = uploadMap.get(r.documentTypeId);
+    if (up) uploadMap.delete(r.documentTypeId);
+    return {
+      documentTypeId: r.documentTypeId,
+      code: r.documentType.code,
+      name: r.documentType.name,
+      description: r.documentType.description,
+      isMandatory: r.isMandatory,
+      submission: up
+        ? {
+            id: up.id,
+            status: up.status,
+            originalName: up.originalName,
+            mimeType: up.mimeType,
+            fileSizeBytes: up.fileSizeBytes,
+            adminRemarks: up.adminRemarks,
+            uploadedAt: up.uploadedAt,
+            reviewedAt: up.reviewedAt,
+            hasFile: Boolean(up.fileKey),
+          }
+        : null,
+    };
+  });
+
+  // Include any previously uploaded docs whose rule was later disabled so admins can still inspect/delete them
+  for (const extra of uploadMap.values()) {
+    checklist.push({
+      documentTypeId: extra.documentTypeId,
+      code: extra.documentType.code,
+      name: extra.documentType.name,
+      description: extra.documentType.description,
+      isMandatory: false,
+      submission: {
+        id: extra.id,
+        status: extra.status,
+        originalName: extra.originalName,
+        mimeType: extra.mimeType,
+        fileSizeBytes: extra.fileSizeBytes,
+        adminRemarks: extra.adminRemarks,
+        uploadedAt: extra.uploadedAt,
+        reviewedAt: extra.reviewedAt,
+        hasFile: Boolean(extra.fileKey),
+      },
+    });
+  }
+
+  return checklist;
+}
+
+async function saveStudentDocumentUpload(params: {
+  student: { id: string; collegeId: string; courseId: string; college: { code: string } };
+  documentTypeId: string;
+  file: Express.Multer.File;
+  status: DocumentStatus;
+  adminRemarks: string | null;
+  reviewedByAdminId: string | null;
+  reviewedAt: Date | null;
+  existing: { id: string; fileKey: string | null } | null;
+}) {
+  const detected = detectMimeFromMagicBytes(params.file.buffer);
+  if (!detected) {
+    throw new AppError(400, 'Unsupported file format. Only valid PDF, JPG, and PNG files are allowed.');
+  }
+
+  const fileName = `${crypto.randomUUID()}.${detected.ext}`;
+  const fileKey = `documents/${params.student.college.code}/${params.student.id}/${fileName}`;
+  await saveStoredFile(fileKey, params.file.buffer, detected.mime);
+
+  if (params.existing?.fileKey) {
+    await deleteStoredFile(params.existing.fileKey);
+  }
+
+  return prisma.studentDocument.upsert({
+    where: {
+      studentId_documentTypeId: {
+        studentId: params.student.id,
+        documentTypeId: params.documentTypeId,
+      },
+    },
+    update: {
+      fileKey,
+      originalName: params.file.originalname,
+      mimeType: detected.mime,
+      fileSizeBytes: params.file.size,
+      status: params.status,
+      adminRemarks: params.adminRemarks,
+      reviewedByAdminId: params.reviewedByAdminId,
+      reviewedAt: params.reviewedAt,
+      uploadedAt: new Date(),
+    },
+    create: {
+      studentId: params.student.id,
+      documentTypeId: params.documentTypeId,
+      fileKey,
+      originalName: params.file.originalname,
+      mimeType: detected.mime,
+      fileSizeBytes: params.file.size,
+      status: params.status,
+      adminRemarks: params.adminRemarks,
+      reviewedByAdminId: params.reviewedByAdminId,
+      reviewedAt: params.reviewedAt,
+    },
+    include: { documentType: true },
+  });
+}
+
 // ============================================================================
 // STUDENT APP: CHECKLIST + UPLOAD / RE-UPLOAD
 // ============================================================================
@@ -49,54 +184,16 @@ studentDocumentsRouter.get('/', requireStudent, async (req, res, next) => {
     });
     if (!student) throw new AppError(404, 'Student not found');
 
-    const [rules, uploads] = await Promise.all([
-      prisma.courseDocumentRule.findMany({
-        where: { collegeId: student.collegeId, courseId: student.courseId, isEnabled: true },
-        include: { documentType: true },
-        orderBy: [{ isMandatory: 'desc' }, { documentType: { name: 'asc' } }],
-      }),
-      prisma.studentDocument.findMany({
-        where: { studentId: student.id },
-      }),
-    ]);
-
-    const uploadMap = new Map(uploads.map((u) => [u.documentTypeId, u]));
-    const checklist = rules.map((r) => {
-      const up = uploadMap.get(r.documentTypeId);
-      return {
-        documentTypeId: r.documentTypeId,
-        code: r.documentType.code,
-        name: r.documentType.name,
-        description: r.documentType.description,
-        isMandatory: r.isMandatory,
-        submission: up
-          ? {
-              id: up.id,
-              status: up.status,
-              originalName: up.originalName,
-              mimeType: up.mimeType,
-              adminRemarks: up.adminRemarks,
-              uploadedAt: up.uploadedAt,
-              reviewedAt: up.reviewedAt,
-              hasFile: Boolean(up.fileKey),
-            }
-          : null,
-      };
-    });
-
+    const checklist = await buildStudentDocumentChecklist(student);
     res.json({ checklist });
   } catch (err) {
     next(err);
   }
 });
 
-studentDocumentsRouter.post('/:documentTypeId/upload', requireStudent, uploadDoc.single('file'), async (req, res, next) => {
+studentDocumentsRouter.post('/:documentTypeId/upload', requireStudent, handleSingleFileUpload, async (req, res, next) => {
   try {
     if (!req.file) throw new AppError(400, 'Please select a PDF, JPG, or PNG file');
-    const detected = detectMimeFromMagicBytes(req.file.buffer);
-    if (!detected) {
-      throw new AppError(400, 'Unsupported file format. Only valid PDF, JPG, and PNG files are allowed.');
-    }
 
     const student = await prisma.student.findUnique({
       where: { id: req.student!.id },
@@ -104,12 +201,13 @@ studentDocumentsRouter.post('/:documentTypeId/upload', requireStudent, uploadDoc
     });
     if (!student) throw new AppError(404, 'Student not found');
 
+    const documentTypeId = String(req.params.documentTypeId);
     const rule = await prisma.courseDocumentRule.findUnique({
       where: {
         collegeId_courseId_documentTypeId: {
           collegeId: student.collegeId,
           courseId: student.courseId,
-          documentTypeId: String(req.params.documentTypeId),
+          documentTypeId,
         },
       },
     });
@@ -121,7 +219,7 @@ studentDocumentsRouter.post('/:documentTypeId/upload', requireStudent, uploadDoc
       where: {
         studentId_documentTypeId: {
           studentId: student.id,
-          documentTypeId: String(req.params.documentTypeId),
+          documentTypeId,
         },
       },
     });
@@ -129,43 +227,15 @@ studentDocumentsRouter.post('/:documentTypeId/upload', requireStudent, uploadDoc
       throw new AppError(409, 'Approved documents cannot be overwritten');
     }
 
-    const fileName = `${crypto.randomUUID()}.${detected.ext}`;
-    const fileKey = `documents/${student.college.code}/${student.id}/${fileName}`;
-    await saveStoredFile(fileKey, req.file.buffer, detected.mime);
-
-    // Delete old file if re-uploading
-    if (existing?.fileKey) {
-      await deleteStoredFile(existing.fileKey);
-    }
-
-    const saved = await prisma.studentDocument.upsert({
-      where: {
-        studentId_documentTypeId: {
-          studentId: student.id,
-          documentTypeId: String(req.params.documentTypeId),
-        },
-      },
-      update: {
-        fileKey,
-        originalName: req.file.originalname,
-        mimeType: detected.mime,
-        fileSizeBytes: req.file.size,
-        status: DocumentStatus.PENDING,
-        adminRemarks: null,
-        reviewedByAdminId: null,
-        reviewedAt: null,
-        uploadedAt: new Date(),
-      },
-      create: {
-        studentId: student.id,
-        documentTypeId: String(req.params.documentTypeId),
-        fileKey,
-        originalName: req.file.originalname,
-        mimeType: detected.mime,
-        fileSizeBytes: req.file.size,
-        status: DocumentStatus.PENDING,
-      },
-      include: { documentType: true },
+    const saved = await saveStudentDocumentUpload({
+      student,
+      documentTypeId,
+      file: req.file,
+      status: DocumentStatus.PENDING,
+      adminRemarks: null,
+      reviewedByAdminId: null,
+      reviewedAt: null,
+      existing,
     });
 
     res.status(201).json({ document: saved });
@@ -175,7 +245,7 @@ studentDocumentsRouter.post('/:documentTypeId/upload', requireStudent, uploadDoc
 });
 
 // ============================================================================
-// ADMIN PANEL: VERIFICATION QUEUE & APPROVE / REJECT
+// ADMIN PANEL: VERIFICATION QUEUE, STUDENT CHECKLIST UPLOAD / EDIT / DELETE
 // ============================================================================
 
 adminDocumentsRouter.get('/queue', requireAdmin, async (req, res, next) => {
@@ -213,8 +283,74 @@ adminDocumentsRouter.get('/queue', requireAdmin, async (req, res, next) => {
   }
 });
 
+adminDocumentsRouter.get('/student/:studentId', requireAdmin, async (req, res, next) => {
+  try {
+    const student = await prisma.student.findUnique({
+      where: { id: String(req.params.studentId) },
+      select: { id: true, collegeId: true, courseId: true },
+    });
+    if (!student) throw new AppError(404, 'Student not found');
+    resolveScopedCollegeId(req, student.collegeId);
+
+    const checklist = await buildStudentDocumentChecklist(student);
+    res.json({ checklist });
+  } catch (err) {
+    next(err);
+  }
+});
+
+adminDocumentsRouter.post(
+  '/student/:studentId/:documentTypeId/upload',
+  requireAdmin,
+  handleSingleFileUpload,
+  async (req, res, next) => {
+    try {
+      if (!req.file) throw new AppError(400, 'Please select a PDF, JPG, or PNG file');
+
+      const studentId = String(req.params.studentId);
+      const documentTypeId = String(req.params.documentTypeId);
+      const student = await prisma.student.findUnique({
+        where: { id: studentId },
+        include: { college: { select: { code: true } } },
+      });
+      if (!student) throw new AppError(404, 'Student not found');
+      resolveScopedCollegeId(req, student.collegeId);
+
+      const docType = await prisma.documentType.findUnique({ where: { id: documentTypeId } });
+      if (!docType) throw new AppError(404, 'Document type not found');
+
+      const body = z
+        .object({
+          status: z.enum(['APPROVED', 'PENDING']).default('APPROVED'),
+          adminRemarks: z.string().optional(),
+        })
+        .parse(req.body ?? {});
+
+      const existing = await prisma.studentDocument.findUnique({
+        where: { studentId_documentTypeId: { studentId, documentTypeId } },
+      });
+
+      const targetStatus = body.status === 'PENDING' ? DocumentStatus.PENDING : DocumentStatus.APPROVED;
+      const saved = await saveStudentDocumentUpload({
+        student,
+        documentTypeId,
+        file: req.file,
+        status: targetStatus,
+        adminRemarks: body.adminRemarks?.trim() || null,
+        reviewedByAdminId: targetStatus === DocumentStatus.APPROVED ? req.admin!.id : null,
+        reviewedAt: targetStatus === DocumentStatus.APPROVED ? new Date() : null,
+        existing,
+      });
+
+      res.status(201).json({ document: saved });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
 const verifyDocSchema = z.object({
-  status: z.enum(['APPROVED', 'REJECTED']),
+  status: z.enum(['APPROVED', 'REJECTED', 'PENDING']),
   adminRemarks: z.string().optional(),
 });
 
@@ -237,8 +373,8 @@ adminDocumentsRouter.patch('/:id/verify', requireAdmin, async (req, res, next) =
       data: {
         status: body.status,
         adminRemarks: body.adminRemarks?.trim() || null,
-        reviewedByAdminId: req.admin!.id,
-        reviewedAt: new Date(),
+        reviewedByAdminId: body.status === 'PENDING' ? null : req.admin!.id,
+        reviewedAt: body.status === 'PENDING' ? null : new Date(),
       },
       include: { documentType: true },
     });
@@ -249,10 +385,29 @@ adminDocumentsRouter.patch('/:id/verify', requireAdmin, async (req, res, next) =
   }
 });
 
+adminDocumentsRouter.delete('/:id', requireAdmin, async (req, res, next) => {
+  try {
+    const doc = await prisma.studentDocument.findUnique({
+      where: { id: String(req.params.id) },
+      include: { student: { select: { collegeId: true } } },
+    });
+    if (!doc) throw new AppError(404, 'Student document not found');
+    resolveScopedCollegeId(req, doc.student.collegeId);
+
+    if (doc.fileKey) {
+      await deleteStoredFile(doc.fileKey);
+    }
+    await prisma.studentDocument.delete({ where: { id: doc.id } });
+
+    res.json({ ok: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
 // ============================================================================
 // AUTHENTICATED PRIVATE FILE STREAM (STUDENT OWN DOC OR SCOPED ADMIN)
 // ============================================================================
-import jwt from 'jsonwebtoken';
 
 sharedDocumentFileRouter.get('/:id/file', async (req, res, next) => {
   try {
@@ -293,6 +448,6 @@ sharedDocumentFileRouter.get('/:id/file', async (req, res, next) => {
     res.send(fileBuffer);
   } catch (err) {
     if (err instanceof AppError) return next(err);
-    next(new AppError(401, 'Invalid file access token'));
+    next(new AppError(401, 'Invalid token'));
   }
 });

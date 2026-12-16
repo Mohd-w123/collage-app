@@ -288,7 +288,7 @@ async function parseWorkbookRows(buffer: Buffer): Promise<{ rows: ParsedRow[]; h
       motherName: get(row, 'mother_name'),
       dob: get(row, 'dob'),
       gender: get(row, 'gender') || 'Other',
-      category: get(row, 'category') || 'GEN',
+      category: get(row, 'category'),
       studentMobile: get(row, 'student_mobile').replace(/\D/g, ''),
       guardianMobile: get(row, 'guardian_mobile').replace(/\D/g, ''),
       email: get(row, 'email_id').toLowerCase(),

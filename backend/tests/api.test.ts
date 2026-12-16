@@ -32,6 +32,12 @@ describe('Backend API & Gateway Adapter Smoke Tests', () => {
 
     const studentRes = await request(app).get('/api/student/dashboard');
     expect(studentRes.status).toBe(401);
+
+    const adminDocChecklist = await request(app).get('/api/admin/documents/student/stu_1');
+    expect(adminDocChecklist.status).toBe(401);
+
+    const adminDocDelete = await request(app).delete('/api/admin/documents/doc_1');
+    expect(adminDocDelete.status).toBe(401);
   });
 
   it('rejects ICICI webhook calls without a valid signature', async () => {

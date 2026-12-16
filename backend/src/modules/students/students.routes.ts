@@ -133,7 +133,7 @@ const createStudentSchema = z.object({
   motherName: z.string().optional(),
   dob: z.string().min(4),
   gender: z.string().min(1),
-  category: z.string().min(1),
+  category: z.string().optional().default(''),
   studentMobile: z.string().min(10).max(15),
   guardianMobile: z.string().optional(),
   aadharNumber: z.string().min(12).max(12),

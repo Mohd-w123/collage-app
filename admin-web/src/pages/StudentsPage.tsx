@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useLocation } from 'react-router-dom';
-import { Search, UserPlus, Eye, KeyRound } from 'lucide-react';
+import { Search, UserPlus, Eye, KeyRound, FileUp, X } from 'lucide-react';
 import { api } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import { StudentSearchSelect } from '../components/StudentSearchSelect';
@@ -64,6 +64,12 @@ export function StudentsPage() {
   } | null>(null);
   const [statusSubmitting, setStatusSubmitting] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [admitting, setAdmitting] = useState(false);
+  const [courseDocRules, setCourseDocRules] = useState<
+    Array<{ id: string; documentTypeId: string; isMandatory: boolean; isEnabled: boolean; documentType: { id: string; code: string; name: string } }>
+  >([]);
+  const [selectedDocFiles, setSelectedDocFiles] = useState<Record<string, File>>({});
+  const [autoApproveDocs, setAutoApproveDocs] = useState(true);
   const [banner, setBanner] = useState('');
   const [error, setError] = useState('');
 
@@ -79,7 +85,7 @@ export function StudentsPage() {
     motherName: '',
     dob: '',
     gender: 'Male',
-    category: 'GEN',
+    category: '',
     studentMobile: prefill?.mobile || '',
     guardianMobile: '',
     email: prefill?.email || '',
@@ -129,10 +135,25 @@ export function StudentsPage() {
     loadStudents().catch((e) => setError(e.message));
   }, [selectedCollegeId, statusFilter, search]);
 
+  useEffect(() => {
+    setSelectedDocFiles({});
+    if (!form.collegeId || !form.courseId) {
+      setCourseDocRules([]);
+      return;
+    }
+    api
+      .get<{ rules: Array<{ id: string; documentTypeId: string; isMandatory: boolean; isEnabled: boolean; documentType: { id: string; code: string; name: string } }> }>(
+        `/admin/masters/document-rules?collegeId=${encodeURIComponent(form.collegeId)}&courseId=${encodeURIComponent(form.courseId)}`,
+      )
+      .then((res) => setCourseDocRules(res.rules.filter((r) => r.isEnabled)))
+      .catch(() => setCourseDocRules([]));
+  }, [form.collegeId, form.courseId]);
+
   async function handleCreateStudent(e: React.FormEvent) {
     e.preventDefault();
     setError('');
     setBanner('');
+    setAdmitting(true);
     try {
       const payload: Record<string, unknown> = {
         collegeId: form.collegeId,
@@ -164,17 +185,41 @@ export function StudentsPage() {
           autoApprove: form.autoApproveReferral,
         };
       }
-      const res = await api.post<{ initialCredentials: { userId: string; temporaryPassword: string; email: string } }>(
-        '/admin/students',
-        payload,
-      );
+      const res = await api.post<{
+        student: { id: string };
+        initialCredentials: { userId: string; temporaryPassword: string; email: string };
+      }>('/admin/students', payload);
+
+      const entries = Object.entries(selectedDocFiles);
+      let uploadedCount = 0;
+      const docErrors: string[] = [];
+      for (const [documentTypeId, file] of entries) {
+        try {
+          const fd = new FormData();
+          fd.append('file', file);
+          fd.append('status', autoApproveDocs ? 'APPROVED' : 'PENDING');
+          await api.post(`/admin/documents/student/${res.student.id}/${documentTypeId}/upload`, fd);
+          uploadedCount++;
+        } catch (docErr) {
+          const docName = courseDocRules.find((r) => r.documentTypeId === documentTypeId)?.documentType.name || documentTypeId;
+          docErrors.push(`${docName}: ${docErr instanceof Error ? docErr.message : 'Upload failed'}`);
+        }
+      }
+
+      const docsSummary = uploadedCount > 0 ? ` | Uploaded ${uploadedCount} document(s)` : '';
       setBanner(
-        `Student admitted! User ID: ${res.initialCredentials.userId} | Temp Password: ${res.initialCredentials.temporaryPassword} (Set-password link sent to ${res.initialCredentials.email})`,
+        `Student admitted! User ID: ${res.initialCredentials.userId} | Temp Password: ${res.initialCredentials.temporaryPassword} (Set-password link sent to ${res.initialCredentials.email})${docsSummary}`,
       );
+      if (docErrors.length > 0) {
+        setError(`Student was created, but some optional document uploads failed: ${docErrors.join('; ')}`);
+      }
+      setSelectedDocFiles({});
       setShowAddModal(false);
       await loadStudents();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to admit student');
+    } finally {
+      setAdmitting(false);
     }
   }
 
@@ -314,13 +359,52 @@ export function StudentsPage() {
               <input required value={form.fatherName} onChange={(e) => setForm({ ...form, fatherName: e.target.value })} className="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300" />
             </div>
             <div>
-              <label className="font-semibold text-slate-600">Unique Email* (Reset Link)</label>
-              <input required type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} className="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300" />
+              <label className="font-semibold text-slate-600">Mother Name</label>
+              <input
+                value={form.motherName}
+                onChange={(e) => setForm({ ...form, motherName: e.target.value })}
+                placeholder="Mother's full name"
+                className="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300"
+              />
             </div>
 
             <div>
               <label className="font-semibold text-slate-600">DOB (DD-MM-YYYY)*</label>
               <input required placeholder="14-05-2007" value={form.dob} onChange={(e) => setForm({ ...form, dob: e.target.value })} className="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300" />
+            </div>
+            <div>
+              <label className="font-semibold text-slate-600">Gender*</label>
+              <select
+                required
+                value={form.gender}
+                onChange={(e) => setForm({ ...form, gender: e.target.value })}
+                className="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300"
+              >
+                <option value="Male">Male</option>
+                <option value="Female">Female</option>
+                <option value="Other">Other</option>
+              </select>
+            </div>
+            <div>
+              <label className="font-semibold text-slate-600">Category</label>
+              <select
+                value={form.category}
+                onChange={(e) => setForm({ ...form, category: e.target.value })}
+                className="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300"
+              >
+                <option value="">Select Category (Optional)</option>
+                <option value="GEN">GEN (General)</option>
+                <option value="OBC">OBC</option>
+                <option value="SC">SC</option>
+                <option value="ST">ST</option>
+                <option value="EWS">EWS</option>
+                <option value="Other">Other</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="font-semibold text-slate-600">Unique Email* (Reset Link)</label>
+              <input required type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} className="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300" />
             </div>
             <div>
               <label className="font-semibold text-slate-600">Student Mobile*</label>
@@ -338,11 +422,11 @@ export function StudentsPage() {
                 className="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300"
               />
             </div>
+
             <div>
               <label className="font-semibold text-slate-600">Aadhar (12 Digits)*</label>
               <input required minLength={12} maxLength={12} value={form.aadharNumber} onChange={(e) => setForm({ ...form, aadharNumber: e.target.value })} className="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300" />
             </div>
-
             <div>
               <label className="font-semibold text-slate-600">Registration No (Auto if blank)</label>
               <input value={form.registrationNo} onChange={(e) => setForm({ ...form, registrationNo: e.target.value })} placeholder="Auto-generated" className="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300" />
@@ -351,6 +435,7 @@ export function StudentsPage() {
               <label className="font-semibold text-slate-600">Enrollment No (Optional)</label>
               <input value={form.enrollmentNo} onChange={(e) => setForm({ ...form, enrollmentNo: e.target.value })} placeholder="University / Board Enrollment No" className="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300" />
             </div>
+
             <div>
               <label className="font-semibold text-slate-600">ABC / APAAR ID (If applicable)</label>
               <input value={form.abcApaarId} onChange={(e) => setForm({ ...form, abcApaarId: e.target.value })} className="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300" />
@@ -358,6 +443,15 @@ export function StudentsPage() {
             <div>
               <label className="font-semibold text-slate-600">Custom Fee Override (₹ Optional)</label>
               <input type="number" value={form.customFeeOverride} onChange={(e) => setForm({ ...form, customFeeOverride: e.target.value })} placeholder="Use default structure" className="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300" />
+            </div>
+            <div>
+              <label className="font-semibold text-slate-600">Address</label>
+              <input
+                value={form.address}
+                onChange={(e) => setForm({ ...form, address: e.target.value })}
+                placeholder="Full residential address"
+                className="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300"
+              />
             </div>
 
             <div className="md:col-start-1">
@@ -380,10 +474,85 @@ export function StudentsPage() {
             </div>
           </div>
 
+          <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <div className="font-bold text-slate-800">Student Documents (Optional — PDF / JPG / PNG, max 3 MB)</div>
+                <div className="text-[11px] text-slate-500">Attach any available documents now or upload/edit them later via Student Details or the Student App.</div>
+              </div>
+              {courseDocRules.length > 0 && (
+                <label className="inline-flex items-center gap-1.5 font-medium text-slate-700 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={autoApproveDocs}
+                    onChange={(e) => setAutoApproveDocs(e.target.checked)}
+                  />
+                  Auto-approve uploaded documents
+                </label>
+              )}
+            </div>
+
+            {!form.courseId ? (
+              <div className="text-slate-500 py-1">Select a College and Course/Trade above to see its optional document upload fields.</div>
+            ) : courseDocRules.length === 0 ? (
+              <div className="text-slate-500 py-1">No document checklist rules configured for this course.</div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+                {courseDocRules.map((rule) => {
+                  const chosenFile = selectedDocFiles[rule.documentTypeId];
+                  return (
+                    <div key={rule.documentTypeId} className="bg-white rounded-xl border border-slate-200 p-2.5 space-y-1.5">
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="font-semibold text-slate-800 truncate">{rule.documentType.name}</span>
+                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 shrink-0">Optional</span>
+                      </div>
+                      {chosenFile ? (
+                        <div className="flex items-center justify-between gap-2 bg-indigo-50 border border-indigo-200 rounded-lg px-2 py-1 text-[11px]">
+                          <span className="truncate text-indigo-900 font-medium">{chosenFile.name}</span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setSelectedDocFiles((prev) => {
+                                const next = { ...prev };
+                                delete next[rule.documentTypeId];
+                                return next;
+                              })
+                            }
+                            className="text-slate-500 hover:text-rose-600 shrink-0"
+                            title="Remove selected file"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      ) : (
+                        <label className="flex items-center justify-center gap-1.5 py-1.5 px-2.5 rounded-lg border border-dashed border-slate-300 bg-slate-50 hover:bg-indigo-50/40 hover:border-indigo-300 cursor-pointer text-slate-600 font-medium">
+                          <FileUp className="w-3.5 h-3.5 text-indigo-600" />
+                          <span>Choose PDF / Image</span>
+                          <input
+                            type="file"
+                            accept=".pdf,.jpg,.jpeg,.png"
+                            className="hidden"
+                            onChange={(e) => {
+                              const file = e.target.files?.[0];
+                              e.target.value = '';
+                              if (file) {
+                                setSelectedDocFiles((prev) => ({ ...prev, [rule.documentTypeId]: file }));
+                              }
+                            }}
+                          />
+                        </label>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
           <div className="flex justify-end gap-2">
-            <button type="submit" className="px-5 py-2 rounded-xl brand-grad text-white text-xs font-semibold">
-              Admit Student &amp; Generate Account
-            </button>
+              <button type="submit" disabled={admitting} className="px-5 py-2 rounded-xl brand-grad text-white text-xs font-semibold disabled:opacity-60">
+                {admitting ? 'Admitting Student...' : 'Admit Student & Generate Account'}
+              </button>
           </div>
         </form>
       )}
@@ -487,7 +656,7 @@ export function StudentsPage() {
         </div>
       </div>
 
-      <StudentDetailModal studentId={selectedStudentId} onClose={() => setSelectedStudentId(null)} />
+      <StudentDetailModal studentId={selectedStudentId} onClose={() => setSelectedStudentId(null)} onUpdated={() => loadStudents().catch(() => { })} />
 
       {
         statusModal && (

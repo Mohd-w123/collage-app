@@ -56,7 +56,7 @@ export function CourseProfileScreen() {
           ['Name', profile.studentName],
           ['Father Name', profile.fatherName],
           ['DOB', profile.dob],
-          ['Category', profile.category],
+          ['Category', profile.category || '—'],
           ['Mobile', profile.studentMobile],
           ['Guardian Mobile', profile.guardianMobile || '—'],
           ['Email', profile.email],

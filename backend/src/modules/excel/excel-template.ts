@@ -39,7 +39,7 @@ const COLUMNS: TemplateColumnDef[] = [
   { header: 'Mother_Name', group: 'Student Identity', groupColor: '065F46', width: 20, align: 'left', isCurrency: false },
   { header: 'DOB (DD-MM-YYYY)*', group: 'Student Identity', groupColor: '065F46', width: 18, align: 'center', isCurrency: false },
   { header: 'Gender*', group: 'Student Identity', groupColor: '065F46', width: 12, align: 'center', isCurrency: false },
-  { header: 'Category*', group: 'Student Identity', groupColor: '065F46', width: 12, align: 'center', isCurrency: false },
+  { header: 'Category', group: 'Student Identity', groupColor: '065F46', width: 12, align: 'center', isCurrency: false },
 
   { header: 'Student_Mobile*', group: 'Contact & Govt IDs', groupColor: '5B21B6', width: 16, align: 'center', isCurrency: false, isText: true },
   { header: 'Guardian_Mobile', group: 'Contact & Govt IDs', groupColor: '5B21B6', width: 16, align: 'center', isCurrency: false, isText: true },
@@ -103,7 +103,7 @@ function buildReferenceSheet(wb: ExcelJS.Workbook) {
     ['Admission_Types', ['Regular 1st Year', 'Direct 2nd Year', 'WP (Working Professional)']],
     ['Study_Years', [1, 2, 3, 4]],
     ['Gender', ['Male', 'Female', 'Other']],
-    ['Category', ['GEN', 'OBC', 'SC', 'ST', 'EWS']],
+    ['Category', ['GEN', 'OBC', 'SC', 'ST', 'EWS', 'Other']],
     ['Login_Status', ['Active', 'Inactive']],
     ['Yes_No', ['Yes', 'No']],
   ];
@@ -405,7 +405,7 @@ export function buildStudentBulkImportWorkbook(): ExcelJS.Workbook {
     ['D3:D100', 'Reference_Dropdowns!$C$2:$C$4', 'Select Admission Type', 'Regular 1st Year, Direct 2nd Year, or WP.'],
     ['E3:E100', 'Reference_Dropdowns!$D$2:$D$5', 'Select Current Study Year', 'Choose 1, 2, 3, or 4.'],
     ['L3:L100', 'Reference_Dropdowns!$E$2:$E$4', 'Select Gender', 'Male, Female, or Other.'],
-    ['M3:M100', 'Reference_Dropdowns!$F$2:$F$6', 'Select Category', 'GEN, OBC, SC, ST, or EWS.'],
+    ['M3:M100', 'Reference_Dropdowns!$F$2:$F$7', 'Select Category (Optional)', 'GEN, OBC, SC, ST, EWS, or Other (optional).'],
     ['AA3:AA100', 'Reference_Dropdowns!$G$2:$G$3', 'Select Login Status', 'Active or Inactive.'],
     ['AB3:AB100', 'Reference_Dropdowns!$H$2:$H$3', 'Documents Verified?', 'Yes or No.'],
   ];
