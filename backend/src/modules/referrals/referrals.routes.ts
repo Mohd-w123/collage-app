@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { LedgerDirection, LedgerEntryType, ReferralStatus } from '@prisma/client';
 import { prisma } from '../../config/prisma.js';
 import { AppError } from '../../app.js';
-import { requireAdmin, requireStudent, resolveScopedCollegeId } from '../../middleware/auth.js';
+import { requireAdmin, requireStudent, resolveScopedCollegeFilter, resolveScopedCollegeId } from '../../middleware/auth.js';
 import { toNum } from '../../utils/decimal.js';
 
 export const adminReferralsRouter = Router();
@@ -11,7 +11,7 @@ export const studentReferralsRouter = Router();
 
 adminReferralsRouter.get('/', requireAdmin, async (req, res, next) => {
   try {
-    const scopedCollegeId = resolveScopedCollegeId(req, req.query.collegeId as string | undefined);
+    const scopedCollegeId = resolveScopedCollegeFilter(req, req.query.collegeId as string | undefined);
     const status = req.query.status as ReferralStatus | undefined;
 
     const referrals = await prisma.referral.findMany({

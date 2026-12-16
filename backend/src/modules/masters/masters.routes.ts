@@ -7,6 +7,7 @@ import {
   requireAdmin,
   requireStudent,
   requireSuperAdmin,
+  resolveScopedCollegeFilter,
   resolveScopedCollegeId,
 } from '../../middleware/auth.js';
 import { toNum } from '../../utils/decimal.js';
@@ -20,7 +21,7 @@ export const studentMastersRouter = Router();
 
 adminMastersRouter.get('/colleges', requireAdmin, async (req, res, next) => {
   try {
-    const scopedId = resolveScopedCollegeId(req, req.query.collegeId as string | undefined);
+    const scopedId = resolveScopedCollegeFilter(req, req.query.collegeId as string | undefined);
     const colleges = await prisma.college.findMany({
       where: scopedId ? { id: scopedId } : undefined,
       orderBy: { name: 'asc' },
@@ -88,7 +89,7 @@ adminMastersRouter.post('/sessions', requireAdmin, requireSuperAdmin, async (req
 
 adminMastersRouter.get('/courses', requireAdmin, async (req, res, next) => {
   try {
-    const scopedCollegeId = resolveScopedCollegeId(req, req.query.collegeId as string | undefined);
+    const scopedCollegeId = resolveScopedCollegeFilter(req, req.query.collegeId as string | undefined);
     const courses = await prisma.course.findMany({
       where: scopedCollegeId ? { collegeId: scopedCollegeId } : undefined,
       orderBy: [{ college: { name: 'asc' } }, { name: 'asc' }],
@@ -209,7 +210,7 @@ adminMastersRouter.delete('/courses/:id', requireAdmin, requireSuperAdmin, async
 
 adminMastersRouter.get('/fee-structures', requireAdmin, async (req, res, next) => {
   try {
-    const scopedCollegeId = resolveScopedCollegeId(req, req.query.collegeId as string | undefined);
+    const scopedCollegeId = resolveScopedCollegeFilter(req, req.query.collegeId as string | undefined);
     const courseId = req.query.courseId as string | undefined;
     const sessionId = req.query.sessionId as string | undefined;
 
@@ -353,7 +354,7 @@ adminMastersRouter.post('/document-types', requireAdmin, requireSuperAdmin, asyn
 
 adminMastersRouter.get('/document-rules', requireAdmin, async (req, res, next) => {
   try {
-    const scopedCollegeId = resolveScopedCollegeId(req, req.query.collegeId as string | undefined);
+    const scopedCollegeId = resolveScopedCollegeFilter(req, req.query.collegeId as string | undefined);
     const courseId = req.query.courseId as string | undefined;
     const rules = await prisma.courseDocumentRule.findMany({
       where: {

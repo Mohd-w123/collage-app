@@ -6,7 +6,7 @@ import { AccountStatus, EnquiryStatus, LedgerDirection, LedgerEntryType, Referra
 import { prisma } from '../../config/prisma.js';
 import { env } from '../../config/env.js';
 import { AppError } from '../../app.js';
-import { requireAdmin, requireSuperAdmin, resolveScopedCollegeId } from '../../middleware/auth.js';
+import { requireAdmin, requireSuperAdmin, resolveScopedCollegeFilter, resolveScopedCollegeId } from '../../middleware/auth.js';
 import { getStudentFeeSummary } from '../fees/fee-ledger.service.js';
 import { sendPasswordResetEmail, sendStudentStatusNotificationEmail } from '../../config/mailer.js';
 import { toNum } from '../../utils/decimal.js';
@@ -20,7 +20,7 @@ function generateTempPassword(): string {
 // List students with search, college RBAC filter, pending fee & doc progress
 adminStudentsRouter.get('/', requireAdmin, async (req, res, next) => {
   try {
-    const scopedCollegeId = resolveScopedCollegeId(req, req.query.collegeId as string | undefined);
+    const scopedCollegeId = resolveScopedCollegeFilter(req, req.query.collegeId as string | undefined);
     const courseId = req.query.courseId as string | undefined;
     const status = req.query.accountStatus as AccountStatus | undefined;
     const search = (req.query.search as string | undefined)?.trim();

@@ -26,6 +26,66 @@ const authLimiter = rateLimit({
 // ADMIN AUTH & STAFF RBAC MANAGEMENT
 // ============================================================================
 
+const ADMIN_COLLEGE_SELECT = {
+  id: true,
+  name: true,
+  email: true,
+  role: true,
+  collegeId: true,
+  isActive: true,
+  createdAt: true,
+  college: { select: { id: true, code: true, name: true } },
+  colleges: {
+    orderBy: { assignedAt: 'asc' as const },
+    select: { college: { select: { id: true, code: true, name: true } } },
+  },
+};
+
+function formatAdminUser(admin: {
+  id: string;
+  name: string;
+  email: string;
+  role: AdminRole;
+  collegeId: string | null;
+  isActive: boolean;
+  createdAt?: Date;
+  college: { id: string; code: string; name: string } | null;
+  colleges?: Array<{ college: { id: string; code: string; name: string } }>;
+}) {
+  const collegeMap = new Map<string, { id: string; code: string; name: string }>();
+  for (const link of admin.colleges || []) {
+    collegeMap.set(link.college.id, link.college);
+  }
+  if (admin.college && !collegeMap.has(admin.college.id)) {
+    collegeMap.set(admin.college.id, admin.college);
+  }
+  const colleges = admin.role === AdminRole.SUPER_ADMIN ? [] : Array.from(collegeMap.values());
+  const collegeIds = colleges.map((c) => c.id);
+
+  return {
+    id: admin.id,
+    name: admin.name,
+    email: admin.email,
+    role: admin.role,
+    collegeId: admin.role === AdminRole.SUPER_ADMIN ? null : admin.collegeId ?? collegeIds[0] ?? null,
+    collegeIds,
+    college: admin.role === AdminRole.SUPER_ADMIN ? null : admin.college ?? colleges[0] ?? null,
+    colleges,
+    isActive: admin.isActive,
+    ...(admin.createdAt ? { createdAt: admin.createdAt } : {}),
+  };
+}
+
+function normalizeRequestedCollegeIds(input: { collegeIds?: string[]; collegeId?: string | null }): string[] | undefined {
+  if (input.collegeIds !== undefined) {
+    return Array.from(new Set(input.collegeIds.map((id) => id.trim()).filter(Boolean)));
+  }
+  if (input.collegeId !== undefined) {
+    return input.collegeId ? [input.collegeId.trim()] : [];
+  }
+  return undefined;
+}
+
 const adminLoginSchema = z.object({
   email: z.string().email(),
   password: z.string().min(4),
@@ -36,7 +96,13 @@ adminAuthRouter.post('/login', authLimiter, async (req, res, next) => {
     const body = adminLoginSchema.parse(req.body);
     const admin = await prisma.adminUser.findUnique({
       where: { email: body.email.toLowerCase().trim() },
-      include: { college: { select: { id: true, code: true, name: true } } },
+      include: {
+        college: { select: { id: true, code: true, name: true } },
+        colleges: {
+          orderBy: { assignedAt: 'asc' },
+          select: { college: { select: { id: true, code: true, name: true } } },
+        },
+      },
     });
     if (!admin || !admin.isActive) {
       throw new AppError(401, 'Invalid email or inactive account');
@@ -45,22 +111,17 @@ adminAuthRouter.post('/login', authLimiter, async (req, res, next) => {
     if (!ok) {
       throw new AppError(401, 'Invalid email or password');
     }
+    const formatted = formatAdminUser(admin);
     const token = signToken({
       sub: admin.id,
       actor: 'ADMIN',
       role: admin.role,
-      collegeId: admin.collegeId,
+      collegeId: formatted.collegeId,
+      collegeIds: formatted.collegeIds,
     });
     res.json({
       token,
-      admin: {
-        id: admin.id,
-        name: admin.name,
-        email: admin.email,
-        role: admin.role,
-        collegeId: admin.collegeId,
-        college: admin.college,
-      },
+      admin: formatted,
     });
   } catch (err) {
     next(err);
@@ -71,17 +132,9 @@ adminAuthRouter.get('/me', requireAdmin, async (req, res, next) => {
   try {
     const admin = await prisma.adminUser.findUnique({
       where: { id: req.admin!.id },
-      select: {
-        id: true,
-        name: true,
-        email: true,
-        role: true,
-        collegeId: true,
-        isActive: true,
-        college: { select: { id: true, code: true, name: true } },
-      },
+      select: ADMIN_COLLEGE_SELECT,
     });
-    res.json({ admin });
+    res.json({ admin: admin ? formatAdminUser(admin) : null });
   } catch (err) {
     next(err);
   }
@@ -91,18 +144,9 @@ adminAuthRouter.get('/users', requireAdmin, requireSuperAdmin, async (_req, res,
   try {
     const users = await prisma.adminUser.findMany({
       orderBy: { createdAt: 'desc' },
-      select: {
-        id: true,
-        name: true,
-        email: true,
-        role: true,
-        collegeId: true,
-        isActive: true,
-        createdAt: true,
-        college: { select: { id: true, code: true, name: true } },
-      },
+      select: ADMIN_COLLEGE_SELECT,
     });
-    res.json({ users });
+    res.json({ users: users.map(formatAdminUser) });
   } catch (err) {
     next(err);
   }
@@ -127,15 +171,30 @@ const createAdminUserSchema = z.object({
   password: z.string().min(6),
   role: z.nativeEnum(AdminRole),
   collegeId: z.string().nullable().optional(),
+  collegeIds: z.array(z.string().min(1)).optional(),
   sendResetEmail: z.boolean().optional().default(false),
 });
 
 adminAuthRouter.post('/users', requireAdmin, requireSuperAdmin, async (req, res, next) => {
   try {
     const body = createAdminUserSchema.parse(req.body);
-    if (body.role === AdminRole.COLLEGE_STAFF && !body.collegeId) {
-      throw new AppError(400, 'College assignment is required for COLLEGE_STAFF');
+    const requestedIds = normalizeRequestedCollegeIds(body) ?? [];
+    const assignedCollegeIds = body.role === AdminRole.SUPER_ADMIN ? [] : requestedIds;
+
+    if (body.role === AdminRole.COLLEGE_STAFF && assignedCollegeIds.length === 0) {
+      throw new AppError(400, 'Assign at least one college for COLLEGE_STAFF');
     }
+
+    if (assignedCollegeIds.length > 0) {
+      const validColleges = await prisma.college.findMany({
+        where: { id: { in: assignedCollegeIds } },
+        select: { id: true },
+      });
+      if (validColleges.length !== assignedCollegeIds.length) {
+        throw new AppError(400, 'One or more selected colleges were not found');
+      }
+    }
+
     const passwordHash = await bcrypt.hash(body.password, 10);
     const created = await prisma.adminUser.create({
       data: {
@@ -143,17 +202,16 @@ adminAuthRouter.post('/users', requireAdmin, requireSuperAdmin, async (req, res,
         email: body.email.toLowerCase().trim(),
         passwordHash,
         role: body.role,
-        collegeId: body.role === AdminRole.SUPER_ADMIN ? null : body.collegeId ?? null,
+        collegeId: assignedCollegeIds[0] ?? null,
+        ...(assignedCollegeIds.length > 0
+          ? {
+              colleges: {
+                create: assignedCollegeIds.map((cId) => ({ collegeId: cId })),
+              },
+            }
+          : {}),
       },
-      select: {
-        id: true,
-        name: true,
-        email: true,
-        role: true,
-        collegeId: true,
-        isActive: true,
-        college: { select: { id: true, code: true, name: true } },
-      },
+      select: ADMIN_COLLEGE_SELECT,
     });
 
     if (body.sendResetEmail) {
@@ -166,7 +224,7 @@ adminAuthRouter.post('/users', requireAdmin, requireSuperAdmin, async (req, res,
       });
     }
 
-    res.status(201).json({ user: created, resetEmailSent: body.sendResetEmail });
+    res.status(201).json({ user: formatAdminUser(created), resetEmailSent: body.sendResetEmail });
   } catch (err) {
     next(err);
   }
@@ -177,6 +235,7 @@ const updateAdminUserSchema = z.object({
   email: z.string().email().optional(),
   role: z.nativeEnum(AdminRole).optional(),
   collegeId: z.string().nullable().optional(),
+  collegeIds: z.array(z.string().min(1)).optional(),
   isActive: z.boolean().optional(),
   newPassword: z.string().min(6, 'Password must be at least 6 characters').optional(),
 });
@@ -184,20 +243,30 @@ const updateAdminUserSchema = z.object({
 adminAuthRouter.patch('/users/:id', requireAdmin, requireSuperAdmin, async (req, res, next) => {
   try {
     const userId = String(req.params.id);
-    const existing = await prisma.adminUser.findUnique({ where: { id: userId } });
+    const existing = await prisma.adminUser.findUnique({
+      where: { id: userId },
+      include: { colleges: { select: { collegeId: true }, orderBy: { assignedAt: 'asc' } } },
+    });
     if (!existing) throw new AppError(404, 'Admin/staff user not found');
 
     const body = updateAdminUserSchema.parse(req.body);
     const nextRole = body.role ?? existing.role;
-    const nextCollegeId =
+    const requestedIds = normalizeRequestedCollegeIds(body);
+    const existingIds = Array.from(
+      new Set([
+        ...(existing.collegeId ? [existing.collegeId] : []),
+        ...existing.colleges.map((c) => c.collegeId),
+      ]),
+    );
+    const nextCollegeIds =
       nextRole === AdminRole.SUPER_ADMIN
-        ? null
-        : body.collegeId !== undefined
-          ? body.collegeId
-          : existing.collegeId;
+        ? []
+        : requestedIds !== undefined
+          ? requestedIds
+          : existingIds;
 
-    if (nextRole === AdminRole.COLLEGE_STAFF && !nextCollegeId) {
-      throw new AppError(400, 'College assignment is required for COLLEGE_STAFF');
+    if (nextRole === AdminRole.COLLEGE_STAFF && nextCollegeIds.length === 0) {
+      throw new AppError(400, 'Assign at least one college for COLLEGE_STAFF');
     }
     if (req.admin!.id === existing.id) {
       if (body.isActive === false) {
@@ -208,29 +277,42 @@ adminAuthRouter.patch('/users/:id', requireAdmin, requireSuperAdmin, async (req,
       }
     }
 
+    if (nextCollegeIds.length > 0 && (requestedIds !== undefined || body.role !== undefined)) {
+      const validColleges = await prisma.college.findMany({
+        where: { id: { in: nextCollegeIds } },
+        select: { id: true },
+      });
+      if (validColleges.length !== nextCollegeIds.length) {
+        throw new AppError(400, 'One or more selected colleges were not found');
+      }
+    }
+
     const passwordHash = body.newPassword ? await bcrypt.hash(body.newPassword, 10) : undefined;
-    const updated = await prisma.adminUser.update({
-      where: { id: existing.id },
-      data: {
-        ...(body.name !== undefined ? { name: body.name.trim() } : {}),
-        ...(body.email !== undefined ? { email: body.email.toLowerCase().trim() } : {}),
-        ...(body.role !== undefined || body.collegeId !== undefined
-          ? { role: nextRole, collegeId: nextCollegeId }
-          : {}),
-        ...(body.isActive !== undefined ? { isActive: body.isActive } : {}),
-        ...(passwordHash ? { passwordHash } : {}),
-      },
-      select: {
-        id: true,
-        name: true,
-        email: true,
-        role: true,
-        collegeId: true,
-        isActive: true,
-        college: { select: { id: true, code: true, name: true } },
-      },
+    const shouldSyncColleges = requestedIds !== undefined || body.role !== undefined;
+
+    const updated = await prisma.$transaction(async (tx) => {
+      if (shouldSyncColleges) {
+        await tx.adminUserCollege.deleteMany({ where: { adminUserId: existing.id } });
+        if (nextCollegeIds.length > 0) {
+          await tx.adminUserCollege.createMany({
+            data: nextCollegeIds.map((cId) => ({ adminUserId: existing.id, collegeId: cId })),
+          });
+        }
+      }
+
+      return tx.adminUser.update({
+        where: { id: existing.id },
+        data: {
+          ...(body.name !== undefined ? { name: body.name.trim() } : {}),
+          ...(body.email !== undefined ? { email: body.email.toLowerCase().trim() } : {}),
+          ...(shouldSyncColleges ? { role: nextRole, collegeId: nextCollegeIds[0] ?? null } : {}),
+          ...(body.isActive !== undefined ? { isActive: body.isActive } : {}),
+          ...(passwordHash ? { passwordHash } : {}),
+        },
+        select: ADMIN_COLLEGE_SELECT,
+      });
     });
-    res.json({ user: updated });
+    res.json({ user: formatAdminUser(updated) });
   } catch (err) {
     next(err);
   }

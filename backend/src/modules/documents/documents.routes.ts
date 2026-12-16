@@ -7,7 +7,13 @@ import { AdminRole, DocumentStatus } from '@prisma/client';
 import { prisma } from '../../config/prisma.js';
 import { env } from '../../config/env.js';
 import { AppError } from '../../app.js';
-import { requireAdmin, requireStudent, resolveScopedCollegeId } from '../../middleware/auth.js';
+import {
+  extractAdminCollegeIds,
+  requireAdmin,
+  requireStudent,
+  resolveScopedCollegeFilter,
+  resolveScopedCollegeId,
+} from '../../middleware/auth.js';
 import { deleteStoredFile, readStoredFile, saveStoredFile } from '../../utils/storage.js';
 
 export const adminDocumentsRouter = Router();
@@ -250,7 +256,7 @@ studentDocumentsRouter.post('/:documentTypeId/upload', requireStudent, handleSin
 
 adminDocumentsRouter.get('/queue', requireAdmin, async (req, res, next) => {
   try {
-    const scopedCollegeId = resolveScopedCollegeId(req, req.query.collegeId as string | undefined);
+    const scopedCollegeId = resolveScopedCollegeFilter(req, req.query.collegeId as string | undefined);
     const status = req.query.status as DocumentStatus | undefined;
     const courseId = req.query.courseId as string | undefined;
 
@@ -429,9 +435,13 @@ sharedDocumentFileRouter.get('/:id/file', async (req, res, next) => {
         throw new AppError(403, 'Access denied to another student document');
       }
     } else if (decoded.actor === 'ADMIN') {
-      const admin = await prisma.adminUser.findUnique({ where: { id: decoded.sub } });
+      const admin = await prisma.adminUser.findUnique({
+        where: { id: decoded.sub },
+        include: { colleges: { select: { collegeId: true } } },
+      });
       if (!admin || !admin.isActive) throw new AppError(401, 'Invalid admin');
-      if (admin.role === AdminRole.COLLEGE_STAFF && admin.collegeId !== doc.student.collegeId) {
+      const allowedIds = extractAdminCollegeIds(admin);
+      if (admin.role === AdminRole.COLLEGE_STAFF && !allowedIds.includes(doc.student.collegeId)) {
         throw new AppError(403, 'Access denied for this college document');
       }
     } else {

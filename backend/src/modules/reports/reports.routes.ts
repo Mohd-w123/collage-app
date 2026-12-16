@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { DocumentStatus, LedgerDirection, LedgerEntryType, ReferralStatus } from '@prisma/client';
 import { prisma } from '../../config/prisma.js';
-import { requireAdmin, requireStudent, resolveScopedCollegeId } from '../../middleware/auth.js';
+import { requireAdmin, requireStudent, resolveScopedCollegeFilter } from '../../middleware/auth.js';
 import { getStudentFeeSummary } from '../fees/fee-ledger.service.js';
 import { toNum } from '../../utils/decimal.js';
 
@@ -11,7 +11,7 @@ export const studentDashboardRouter = Router();
 // Admin Dashboard KPIs & 6-College Breakdown
 adminReportsRouter.get('/dashboard', requireAdmin, async (req, res, next) => {
   try {
-    const scopedCollegeId = resolveScopedCollegeId(req, req.query.collegeId as string | undefined);
+    const scopedCollegeId = resolveScopedCollegeFilter(req, req.query.collegeId as string | undefined);
 
     const [colleges, students, ledgerEntries, docCounts, referrals] = await Promise.all([
       prisma.college.findMany({
@@ -103,19 +103,29 @@ adminReportsRouter.get('/dashboard', requireAdmin, async (req, res, next) => {
 // Admin Receipts & Collection Report
 adminReportsRouter.get('/receipts', requireAdmin, async (req, res, next) => {
   try {
-    const scopedCollegeId = resolveScopedCollegeId(req, req.query.collegeId as string | undefined);
+    const scopedCollegeId = resolveScopedCollegeFilter(req, req.query.collegeId as string | undefined);
     const receipts = await prisma.receipt.findMany({
       where: scopedCollegeId ? { collegeId: scopedCollegeId } : undefined,
       include: {
         college: { select: { id: true, code: true, name: true, iciciBankAccountLabel: true } },
         student: { select: { id: true, registrationNo: true, studentName: true } },
+        ledgerEntry: {
+          select: {
+            referenceNote: true,
+            createdByAdmin: { select: { id: true, name: true, role: true } },
+          },
+        },
       },
       orderBy: { issuedAt: 'desc' },
       take: 200,
     });
 
     res.json({
-      receipts: receipts.map((r) => ({ ...r, amount: toNum(r.amount) })),
+      receipts: receipts.map((r) => ({
+        ...r,
+        amount: toNum(r.amount),
+        collectedBy: r.ledgerEntry?.createdByAdmin || null,
+      })),
     });
   } catch (err) {
     next(err);

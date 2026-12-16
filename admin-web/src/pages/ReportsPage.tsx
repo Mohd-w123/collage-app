@@ -12,8 +12,10 @@ interface AdminStaffRow {
   email: string;
   role: 'SUPER_ADMIN' | 'COLLEGE_STAFF';
   collegeId: string | null;
+  collegeIds?: string[];
   isActive: boolean;
   college?: { id: string; code: string; name: string } | null;
+  colleges?: Array<{ id: string; code: string; name: string }>;
 }
 
 export function ReportsPage() {
@@ -25,7 +27,7 @@ export function ReportsPage() {
     name: '',
     email: '',
     password: '',
-    collegeId: '',
+    collegeIds: [] as string[],
     sendResetEmail: true,
   });
   const [showCreatePassword, setShowCreatePassword] = useState(false);
@@ -35,7 +37,7 @@ export function ReportsPage() {
     name: '',
     email: '',
     role: 'COLLEGE_STAFF' as 'SUPER_ADMIN' | 'COLLEGE_STAFF',
-    collegeId: '',
+    collegeIds: [] as string[],
     isActive: true,
     newPassword: '',
   });
@@ -64,7 +66,12 @@ export function ReportsPage() {
         ]);
         setUsers(uRes.users);
         setColleges(cRes.colleges);
-        if (cRes.colleges[0]) setStaffForm((p) => ({ ...p, collegeId: p.collegeId || cRes.colleges[0].id }));
+        if (cRes.colleges[0]) {
+          setStaffForm((p) => ({
+            ...p,
+            collegeIds: p.collegeIds.length > 0 ? p.collegeIds : [cRes.colleges[0].id],
+          }));
+        }
       }
     } finally {
       setLoading(false);
@@ -76,14 +83,26 @@ export function ReportsPage() {
     load().catch(() => { });
   }, [selectedCollegeId, admin?.role]);
 
+  function toggleCollegeSelection(list: string[], id: string): string[] {
+    return list.includes(id) ? list.filter((item) => item !== id) : [...list, id];
+  }
+
   async function createStaff(e: React.FormEvent) {
     e.preventDefault();
     setMsg('');
     setErrMsg('');
+    if (staffForm.collegeIds.length === 0) {
+      setErrMsg('Please assign at least one college to the staff user.');
+      return;
+    }
     try {
       const res = await api.post<{ resetEmailSent?: boolean }>('/admin/auth/users', {
-        ...staffForm,
+        name: staffForm.name,
+        email: staffForm.email,
+        password: staffForm.password,
         role: 'COLLEGE_STAFF',
+        collegeIds: staffForm.collegeIds,
+        sendResetEmail: staffForm.sendResetEmail,
       });
       setMsg(
         res.resetEmailSent
@@ -101,11 +120,21 @@ export function ReportsPage() {
     setErrMsg('');
     setShowEditPassword(false);
     setEditingUser(u);
+    const assigned =
+      u.collegeIds && u.collegeIds.length > 0
+        ? u.collegeIds
+        : u.colleges && u.colleges.length > 0
+          ? u.colleges.map((c) => c.id)
+          : u.collegeId
+            ? [u.collegeId]
+            : colleges[0]?.id
+              ? [colleges[0].id]
+              : [];
     setEditForm({
       name: u.name,
       email: u.email,
       role: u.role,
-      collegeId: u.collegeId || colleges[0]?.id || '',
+      collegeIds: assigned,
       isActive: u.isActive,
       newPassword: '',
     });
@@ -116,13 +145,17 @@ export function ReportsPage() {
     if (!editingUser) return;
     setMsg('');
     setErrMsg('');
+    if (editForm.role === 'COLLEGE_STAFF' && editForm.collegeIds.length === 0) {
+      setErrMsg('Please assign at least one college for COLLEGE_STAFF.');
+      return;
+    }
     setSavingUser(true);
     try {
       await api.patch(`/admin/auth/users/${editingUser.id}`, {
         name: editForm.name,
         email: editForm.email,
         role: editForm.role,
-        collegeId: editForm.role === 'SUPER_ADMIN' ? null : editForm.collegeId,
+        collegeIds: editForm.role === 'SUPER_ADMIN' ? [] : editForm.collegeIds,
         isActive: editForm.isActive,
         ...(editForm.newPassword.trim() ? { newPassword: editForm.newPassword.trim() } : {}),
       });
@@ -183,6 +216,7 @@ export function ReportsPage() {
                     <th className="py-2.5 px-3">Student</th>
                     <th className="py-2.5 px-3">College</th>
                     <th className="py-2.5 px-3">Mode</th>
+                    <th className="py-2.5 px-3">Collected By</th>
                     <th className="py-2.5 px-3">Amount</th>
                     <th className="py-2.5 px-3">PDF</th>
                   </tr>
@@ -203,6 +237,20 @@ export function ReportsPage() {
                       </td>
                       <td className="py-2.5 px-3">{r.college.code}</td>
                       <td className="py-2.5 px-3">{r.paymentMode}</td>
+                      <td className="py-2.5 px-3">
+                        {r.collectedBy?.name ? (
+                          <div>
+                            <span className="font-medium text-slate-800">{r.collectedBy.name}</span>{' '}
+                            <span className="text-[10px] text-slate-500">
+                              ({r.collectedBy.role === 'SUPER_ADMIN' ? 'Admin' : 'Staff'})
+                            </span>
+                          </div>
+                        ) : r.paymentMode === 'UPI_GATEWAY' ? (
+                          <span className="text-slate-500">Online (ICICI)</span>
+                        ) : (
+                          <span className="text-slate-400">Import / System</span>
+                        )}
+                      </td>
                       <td className="py-2.5 px-3 font-bold">₹{r.amount.toLocaleString('en-IN')}</td>
                       <td className="py-2.5 px-3">
                         <a href={authenticatedFileUrl(`/receipts/${r.id}/pdf`)} target="_blank" rel="noreferrer" className="px-2.5 py-1 rounded-lg bg-slate-100 text-indigo-700 font-semibold">
@@ -212,7 +260,7 @@ export function ReportsPage() {
                     </tr>
                   ))}
                   {!loading && receipts.length === 0 && (
-                    <tr><td colSpan={6} className="py-6 text-center text-slate-500">No live or counter receipts issued yet.</td></tr>
+                    <tr><td colSpan={7} className="py-6 text-center text-slate-500">No live or counter receipts issued yet.</td></tr>
                   )}
                 </tbody>
               </table>
@@ -237,8 +285,8 @@ export function ReportsPage() {
       {admin?.role === 'SUPER_ADMIN' && (
         <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm space-y-4">
           <h2 className="text-sm font-bold text-slate-900">College Staff Logins (RBAC Management)</h2>
-          <form onSubmit={createStaff} className="space-y-2.5 text-xs">
-            <div className="grid grid-cols-1 md:grid-cols-5 gap-2">
+          <form onSubmit={createStaff} className="space-y-3 text-xs">
+            <div className="grid grid-cols-1 md:grid-cols-4 gap-2">
               <input required placeholder="Staff Name*" value={staffForm.name} onChange={(e) => setStaffForm({ ...staffForm, name: e.target.value })} className="px-3 py-2 rounded-xl border border-slate-300" />
               <input required type="email" placeholder="Staff Email*" value={staffForm.email} onChange={(e) => setStaffForm({ ...staffForm, email: e.target.value })} className="px-3 py-2 rounded-xl border border-slate-300" />
               <div className="relative">
@@ -260,10 +308,57 @@ export function ReportsPage() {
                   {showCreatePassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
               </div>
-              <select required value={staffForm.collegeId} onChange={(e) => setStaffForm({ ...staffForm, collegeId: e.target.value })} className="px-3 py-2 rounded-xl border border-slate-300">
-                {colleges.map((c) => <option key={c.id} value={c.id}>{c.code} — {c.name}</option>)}
-              </select>
               <button type="submit" className="px-3 py-2 rounded-xl brand-grad text-white font-semibold">+ Create Staff</button>
+            </div>
+            <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-semibold text-slate-700">
+                  Assign Colleges* ({staffForm.collegeIds.length} selected)
+                </span>
+                <div className="flex gap-2 text-[11px]">
+                  <button
+                    type="button"
+                    onClick={() => setStaffForm((p) => ({ ...p, collegeIds: colleges.map((c) => c.id) }))}
+                    className="text-indigo-700 font-semibold hover:underline"
+                  >
+                    Select All
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setStaffForm((p) => ({ ...p, collegeIds: [] }))}
+                    className="text-slate-500 hover:underline"
+                  >
+                    Clear
+                  </button>
+                </div>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                {colleges.map((c) => {
+                  const checked = staffForm.collegeIds.includes(c.id);
+                  return (
+                    <label
+                      key={c.id}
+                      className={`flex items-center gap-2 px-2.5 py-1.5 rounded-lg border cursor-pointer ${
+                        checked ? 'bg-indigo-50 border-indigo-300 text-indigo-900' : 'bg-white border-slate-200 text-slate-700'
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() =>
+                          setStaffForm((p) => ({
+                            ...p,
+                            collegeIds: toggleCollegeSelection(p.collegeIds, c.id),
+                          }))
+                        }
+                      />
+                      <span className="truncate">
+                        <strong>{c.code}</strong> — {c.name}
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
             </div>
             <label className="inline-flex items-center gap-2 text-slate-600 cursor-pointer">
               <input
@@ -276,10 +371,17 @@ export function ReportsPage() {
           </form>
 
           <div className="space-y-1.5 text-xs">
-            {users.map((u) => (
+            {users.map((u) => {
+              const assignedLabels =
+                u.role === 'SUPER_ADMIN'
+                  ? 'All 6 Colleges'
+                  : u.colleges && u.colleges.length > 0
+                    ? u.colleges.map((c) => c.code).join(', ')
+                    : u.college?.code || 'None';
+              return (
               <div key={u.id} className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-xl bg-slate-50 border border-slate-100">
                 <div>
-                  <strong>{u.name}</strong> ({u.email}) — {u.role} {u.college ? `(${u.college.code})` : '(All 6 Colleges)'}
+                  <strong>{u.name}</strong> ({u.email}) — {u.role} ({assignedLabels})
                 </div>
                 <div className="flex items-center gap-2">
                   <span
@@ -307,7 +409,8 @@ export function ReportsPage() {
                   </button>
                 </div>
               </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       )}
@@ -375,16 +478,44 @@ export function ReportsPage() {
             </div>
 
             {editForm.role === 'COLLEGE_STAFF' && (
-              <div>
-                <label className="font-semibold text-slate-700">Assigned College*</label>
-                <select
-                  required
-                  value={editForm.collegeId}
-                  onChange={(e) => setEditForm({ ...editForm, collegeId: e.target.value })}
-                  className="mt-1 w-full px-3 py-2 rounded-xl border border-slate-300"
-                >
-                  {colleges.map((c) => <option key={c.id} value={c.id}>{c.code} — {c.name}</option>)}
-                </select>
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <label className="font-semibold text-slate-700">Assigned Colleges* ({editForm.collegeIds.length} selected)</label>
+                  <button
+                    type="button"
+                    onClick={() => setEditForm((p) => ({ ...p, collegeIds: colleges.map((c) => c.id) }))}
+                    className="text-[11px] text-indigo-700 font-semibold hover:underline"
+                  >
+                    Select All
+                  </button>
+                </div>
+                <div className="max-h-40 overflow-y-auto space-y-1.5 p-2 rounded-xl border border-slate-200 bg-slate-50">
+                  {colleges.map((c) => {
+                    const checked = editForm.collegeIds.includes(c.id);
+                    return (
+                      <label
+                        key={c.id}
+                        className={`flex items-center gap-2 px-2.5 py-1.5 rounded-lg border cursor-pointer ${
+                          checked ? 'bg-indigo-50 border-indigo-300 text-indigo-900' : 'bg-white border-slate-200 text-slate-700'
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() =>
+                            setEditForm((p) => ({
+                              ...p,
+                              collegeIds: toggleCollegeSelection(p.collegeIds, c.id),
+                            }))
+                          }
+                        />
+                        <span className="truncate">
+                          <strong>{c.code}</strong> — {c.name}
+                        </span>
+                      </label>
+                    );
+                  })}
+                </div>
               </div>
             )}
 

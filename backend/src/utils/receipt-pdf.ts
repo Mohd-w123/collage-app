@@ -22,6 +22,7 @@ export interface GenerateReceiptPdfParams {
   amount: number;
   paymentMode: string;
   gatewayPaymentId?: string | null;
+  collectedBy?: string | null;
   issuedAt: Date;
 }
 
@@ -60,6 +61,7 @@ export async function renderReceiptPdfBuffer(params: GenerateReceiptPdfParams): 
       ['Academic Session', params.sessionName],
       ['Payment Mode', params.paymentMode],
       ['Transaction Reference', params.gatewayPaymentId || 'College Office Counter'],
+      ...(params.collectedBy ? [['Collected By', params.collectedBy] as [string, string]] : []),
       ['Amount Paid', `INR ${params.amount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`],
     ];
 

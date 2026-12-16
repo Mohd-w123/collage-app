@@ -16,7 +16,7 @@ import {
 } from '@prisma/client';
 import { prisma } from '../../config/prisma.js';
 import { AppError } from '../../app.js';
-import { requireAdmin, requireAdminOrQueryToken, resolveScopedCollegeId } from '../../middleware/auth.js';
+import { requireAdmin, requireAdminOrQueryToken } from '../../middleware/auth.js';
 import { generateReceiptPdf } from '../../utils/receipt-pdf.js';
 import { buildStudentBulkImportWorkbook } from './excel-template.js';
 
@@ -334,7 +334,7 @@ export async function parseWorkbookRows(buffer: Buffer): Promise<{ rows: ParsedR
   return { rows, headerDetectedRow: headerRowIdx };
 }
 
-async function validateRows(rows: ParsedRow[], scopedCollegeId?: string) {
+async function validateRows(rows: ParsedRow[], allowedCollegeIds?: string[]) {
   const [colleges, courses, sessions, existingStudents, existingReceipts] = await Promise.all([
     prisma.college.findMany(),
     prisma.course.findMany(),
@@ -360,7 +360,7 @@ async function validateRows(rows: ParsedRow[], scopedCollegeId?: string) {
     const college = collegeByName.get(row.collegeName.toLowerCase());
     if (!college) {
       errors.push(`Unknown College_Name "${row.collegeName}"`);
-    } else if (scopedCollegeId && college.id !== scopedCollegeId) {
+    } else if (allowedCollegeIds && !allowedCollegeIds.includes(college.id)) {
       errors.push(`Staff permission denied for college "${college.name}"`);
     }
 
@@ -461,9 +461,10 @@ async function validateRows(rows: ParsedRow[], scopedCollegeId?: string) {
 excelRouter.post('/preview', requireAdmin, uploadExcel.single('file'), async (req, res, next) => {
   try {
     if (!req.file) throw new AppError(400, 'Please attach an .xlsx file');
-    const scopedCollegeId = resolveScopedCollegeId(req);
+    const allowedCollegeIds =
+      req.admin!.role === 'COLLEGE_STAFF' ? req.admin!.collegeIds : undefined;
     const { rows } = await parseWorkbookRows(req.file.buffer);
-    const validated = await validateRows(rows, scopedCollegeId);
+    const validated = await validateRows(rows, allowedCollegeIds);
 
     res.json({
       fileName: req.file.originalname,
@@ -499,9 +500,10 @@ excelRouter.post('/import', requireAdmin, uploadExcel.single('file'), async (req
       .object({ duplicateMode: z.nativeEnum(DuplicateMode).default(DuplicateMode.SKIP) })
       .parse(req.body);
 
-    const scopedCollegeId = resolveScopedCollegeId(req);
+    const allowedCollegeIds =
+      req.admin!.role === 'COLLEGE_STAFF' ? req.admin!.collegeIds : undefined;
     const { rows } = await parseWorkbookRows(req.file.buffer);
-    const validated = await validateRows(rows, scopedCollegeId);
+    const validated = await validateRows(rows, allowedCollegeIds);
 
     const existingRegRows = await prisma.student.findMany({ select: { registrationNo: true } });
     const usedRegs = new Set(existingRegRows.map((s) => s.registrationNo.toUpperCase()));

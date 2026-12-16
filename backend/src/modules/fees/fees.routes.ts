@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { LedgerDirection, LedgerEntryType, PaymentMode } from '@prisma/client';
 import { prisma } from '../../config/prisma.js';
 import { AppError } from '../../app.js';
-import { requireAdmin, requireStudent, resolveScopedCollegeId } from '../../middleware/auth.js';
+import { requireAdmin, requireStudent, resolveScopedCollegeFilter, resolveScopedCollegeId } from '../../middleware/auth.js';
 import { getStudentFeeSummary } from './fee-ledger.service.js';
 import { generateReceiptPdf } from '../../utils/receipt-pdf.js';
 import { toNum } from '../../utils/decimal.js';
@@ -57,7 +57,7 @@ adminFeesRouter.post('/custom-charge', requireAdmin, async (req, res, next) => {
       resolveScopedCollegeId(req, student.collegeId);
       targetStudents = [student];
     } else {
-      const scopedCollegeId = resolveScopedCollegeId(req, body.collegeId);
+      const scopedCollegeId = resolveScopedCollegeFilter(req, body.collegeId);
       targetStudents = await prisma.student.findMany({
         where: {
           ...(scopedCollegeId ? { collegeId: scopedCollegeId } : {}),
@@ -178,6 +178,7 @@ adminFeesRouter.post('/offline-payment', requireAdmin, async (req, res, next) =>
       amount: toNum(receipt.amount),
       paymentMode: receipt.paymentMode,
       gatewayPaymentId: body.referenceNote || 'Office Counter',
+      collectedBy: req.admin!.name,
       issuedAt: receipt.issuedAt,
     });
 
@@ -187,7 +188,56 @@ adminFeesRouter.post('/offline-payment', requireAdmin, async (req, res, next) =>
     });
 
     res.status(201).json({
-      receipt: { ...finalReceipt, amount: toNum(finalReceipt.amount) },
+      receipt: {
+        ...finalReceipt,
+        amount: toNum(finalReceipt.amount),
+        collectedBy: {
+          id: req.admin!.id,
+          name: req.admin!.name,
+          role: req.admin!.role,
+        },
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Admin: List offline / counter payment receipts with fee collector name
+adminFeesRouter.get('/offline-payments', requireAdmin, async (req, res, next) => {
+  try {
+    const scopedCollegeId = resolveScopedCollegeFilter(req, req.query.collegeId as string | undefined);
+    const receipts = await prisma.receipt.findMany({
+      where: {
+        paymentMode: { in: [PaymentMode.OFFLINE_CASH, PaymentMode.OFFLINE_BANK] },
+        ...(scopedCollegeId ? { collegeId: scopedCollegeId } : {}),
+      },
+      include: {
+        college: { select: { id: true, code: true, name: true } },
+        student: { select: { id: true, registrationNo: true, studentName: true } },
+        ledgerEntry: {
+          select: {
+            referenceNote: true,
+            createdByAdmin: { select: { id: true, name: true, role: true } },
+          },
+        },
+      },
+      orderBy: { issuedAt: 'desc' },
+      take: 250,
+    });
+
+    res.json({
+      collections: receipts.map((r) => ({
+        id: r.id,
+        receiptNo: r.receiptNo,
+        amount: toNum(r.amount),
+        paymentMode: r.paymentMode,
+        issuedAt: r.issuedAt,
+        referenceNote: r.ledgerEntry?.referenceNote || null,
+        college: r.college,
+        student: r.student,
+        collectedBy: r.ledgerEntry?.createdByAdmin || null,
+      })),
     });
   } catch (err) {
     next(err);

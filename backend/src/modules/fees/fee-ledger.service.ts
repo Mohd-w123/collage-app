@@ -19,6 +19,8 @@ export interface StudentFeeSummary {
     isStudentVisible: boolean;
     isReceipted: boolean;
     referenceNote: string | null;
+    createdByName?: string | null;
+    createdByRole?: string | null;
     createdAt: Date;
   }>;
 }
@@ -33,6 +35,13 @@ export async function getStudentFeeSummary(
       studentId,
       ...(includeAdminOnly ? {} : { isStudentVisible: true }),
     },
+    ...(includeAdminOnly
+      ? {
+          include: {
+            createdByAdmin: { select: { name: true, role: true } },
+          },
+        }
+      : {}),
     orderBy: { createdAt: 'asc' },
   });
 
@@ -77,7 +86,7 @@ export async function getStudentFeeSummary(
     pendingFee,
     advanceCredit,
     ...(includeAdminOnly ? { nonReceiptedTotal: roundMoney(nonReceiptedTotal) } : {}),
-    entries: entries.map((e) => ({
+    entries: entries.map((e: any) => ({
       id: e.id,
       entryType: e.entryType,
       title: e.title,
@@ -86,6 +95,12 @@ export async function getStudentFeeSummary(
       isStudentVisible: e.isStudentVisible,
       isReceipted: e.isReceipted,
       referenceNote: e.referenceNote,
+      ...(includeAdminOnly
+        ? {
+            createdByName: e.createdByAdmin?.name ?? null,
+            createdByRole: e.createdByAdmin?.role ?? null,
+          }
+        : {}),
       createdAt: e.createdAt,
     })),
   };

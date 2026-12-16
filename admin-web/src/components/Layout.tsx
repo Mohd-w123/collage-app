@@ -38,6 +38,8 @@ const navItems = [
 export function Layout({ children }: { children: React.ReactNode }) {
   const { admin, selectedCollegeId, setSelectedCollegeId, logout } = useAuth();
   const [colleges, setColleges] = useState<CollegeOption[]>([]);
+  const assignedIds = admin?.collegeIds?.length ? admin.collegeIds : admin?.collegeId ? [admin.collegeId] : [];
+  const isSingleCollegeStaff = admin?.role === 'COLLEGE_STAFF' && assignedIds.length <= 1;
 
   useEffect(() => {
     api
@@ -68,13 +70,18 @@ export function Layout({ children }: { children: React.ReactNode }) {
             </div>
             <select
               value={selectedCollegeId}
-              disabled={admin?.role === 'COLLEGE_STAFF'}
+              disabled={isSingleCollegeStaff}
               onChange={(e) => setSelectedCollegeId(e.target.value)}
               className="w-full text-xs bg-white/15 border border-white/25 rounded-lg px-2.5 py-2 text-white font-medium disabled:opacity-80"
             >
               {admin?.role === 'SUPER_ADMIN' && (
                 <option value="ALL" className="text-slate-900">
                   All 6 Colleges (Super Admin)
+                </option>
+              )}
+              {admin?.role === 'COLLEGE_STAFF' && assignedIds.length > 1 && (
+                <option value="ALL" className="text-slate-900">
+                  All Assigned Colleges ({assignedIds.length})
                 </option>
               )}
               {colleges.map((c) => (

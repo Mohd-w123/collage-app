@@ -89,8 +89,9 @@ model College {
   createdAt              DateTime @default(now())
   updatedAt              DateTime @updatedAt
 
-  admins           AdminUser[]
-  courses          Course[]
+  admins            AdminUser[]
+  adminAssignments  AdminUserCollege[]
+  courses           Course[]
   feeStructures    FeeStructure[]
   enquiries        Enquiry[]
   students         Student[]
@@ -102,22 +103,34 @@ model College {
 }
 
 model AdminUser {
-  id           String    @id @default(cuid())
+  id           String             @id @default(cuid())
   name         String
-  email        String    @unique
+  email        String             @unique
   passwordHash String
-  role         AdminRole @default(COLLEGE_STAFF)
+  role         AdminRole          @default(COLLEGE_STAFF)
   collegeId    String?
-  college      College?  @relation(fields: [collegeId], references: [id])
-  isActive     Boolean   @default(true)
-  createdAt    DateTime  @default(now())
-  updatedAt    DateTime  @updatedAt
+  college      College?           @relation(fields: [collegeId], references: [id])
+  colleges     AdminUserCollege[]
+  isActive     Boolean            @default(true)
+  createdAt    DateTime           @default(now())
+  updatedAt    DateTime           @updatedAt
 
   createdStudents   Student[]          @relation("StudentCreator")
   reviewedDocs      StudentDocument[]  @relation("DocReviewer")
   reviewedReferrals Referral[]         @relation("ReferralReviewer")
   ledgerEntries     FeeLedgerEntry[]   @relation("LedgerCreator")
   importBatches     ExcelImportBatch[]
+}
+
+model AdminUserCollege {
+  adminUserId String
+  adminUser   AdminUser @relation(fields: [adminUserId], references: [id], onDelete: Cascade)
+  collegeId   String
+  college     College   @relation(fields: [collegeId], references: [id], onDelete: Cascade)
+  assignedAt  DateTime  @default(now())
+
+  @@id([adminUserId, collegeId])
+  @@index([collegeId])
 }
 
 model AcademicSession {

@@ -6,7 +6,7 @@ import { AdminRole, LedgerDirection, LedgerEntryType, PaymentMode, PaymentStatus
 import { prisma } from '../../config/prisma.js';
 import { env } from '../../config/env.js';
 import { AppError } from '../../app.js';
-import { requireStudent } from '../../middleware/auth.js';
+import { extractAdminCollegeIds, requireStudent } from '../../middleware/auth.js';
 import { getStudentFeeSummary } from '../fees/fee-ledger.service.js';
 import {
   CollegeGatewayConfig,
@@ -870,6 +870,11 @@ sharedReceiptsRouter.get('/:id/pdf', async (req, res, next) => {
       include: {
         college: true,
         paymentTransaction: true,
+        ledgerEntry: {
+          select: {
+            createdByAdmin: { select: { name: true } },
+          },
+        },
         student: {
           include: {
             course: true,
@@ -883,9 +888,13 @@ sharedReceiptsRouter.get('/:id/pdf', async (req, res, next) => {
     if (decoded.actor === 'STUDENT') {
       if (receipt.studentId !== decoded.sub) throw new AppError(403, 'Access denied');
     } else if (decoded.actor === 'ADMIN') {
-      const admin = await prisma.adminUser.findUnique({ where: { id: decoded.sub } });
+      const admin = await prisma.adminUser.findUnique({
+        where: { id: decoded.sub },
+        include: { colleges: { select: { collegeId: true } } },
+      });
       if (!admin || !admin.isActive) throw new AppError(401, 'Invalid admin');
-      if (admin.role === AdminRole.COLLEGE_STAFF && admin.collegeId !== receipt.collegeId) {
+      const allowedIds = extractAdminCollegeIds(admin);
+      if (admin.role === AdminRole.COLLEGE_STAFF && !allowedIds.includes(receipt.collegeId)) {
         throw new AppError(403, 'Access denied for this college receipt');
       }
     } else {
@@ -906,6 +915,7 @@ sharedReceiptsRouter.get('/:id/pdf', async (req, res, next) => {
         amount: toNum(receipt.amount),
         paymentMode: receipt.paymentMode,
         gatewayPaymentId: receipt.paymentTransaction?.gatewayPaymentId || 'College Office Counter',
+        collectedBy: receipt.ledgerEntry?.createdByAdmin?.name || null,
         issuedAt: receipt.issuedAt,
       });
     }

@@ -13,7 +13,15 @@ export interface AdminUser {
   email: string;
   role: 'SUPER_ADMIN' | 'COLLEGE_STAFF';
   collegeId: string | null;
+  collegeIds?: string[];
   college: AdminCollege | null;
+  colleges?: AdminCollege[];
+}
+
+function getDefaultCollegeFilter(user: AdminUser): string {
+  if (user.role === 'SUPER_ADMIN') return 'ALL';
+  const ids = user.collegeIds?.length ? user.collegeIds : user.collegeId ? [user.collegeId] : [];
+  return ids.length === 1 ? ids[0] : 'ALL';
 }
 
 interface AuthContextValue {
@@ -42,9 +50,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       .get<{ admin: AdminUser }>('/admin/auth/me')
       .then((res) => {
         setAdmin(res.admin);
-        if (res.admin.role === 'COLLEGE_STAFF' && res.admin.collegeId) {
-          setSelectedCollegeId(res.admin.collegeId);
-        }
+        setSelectedCollegeId(getDefaultCollegeFilter(res.admin));
       })
       .catch(() => {
         setAdminToken(null);
@@ -56,7 +62,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const res = await api.post<{ token: string; admin: AdminUser }>('/admin/auth/login', { email, password });
     setAdminToken(res.token);
     setAdmin(res.admin);
-    setSelectedCollegeId(res.admin.role === 'COLLEGE_STAFF' && res.admin.collegeId ? res.admin.collegeId : 'ALL');
+    setSelectedCollegeId(getDefaultCollegeFilter(res.admin));
   }
 
   function logout() {

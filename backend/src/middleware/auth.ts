@@ -10,8 +10,21 @@ export interface AdminPrincipal {
   actor: 'ADMIN';
   role: AdminRole;
   collegeId: string | null;
+  collegeIds: string[];
   name: string;
   email: string;
+}
+
+export function extractAdminCollegeIds(admin: {
+  collegeId: string | null;
+  colleges?: Array<{ collegeId: string }>;
+}): string[] {
+  const seen = new Set<string>();
+  if (admin.collegeId) seen.add(admin.collegeId);
+  for (const item of admin.colleges || []) {
+    if (item.collegeId) seen.add(item.collegeId);
+  }
+  return Array.from(seen);
 }
 
 export interface StudentPrincipal {
@@ -56,16 +69,26 @@ async function authenticateAdminRequest(req: Request, next: NextFunction, allowQ
     }
     const admin = await prisma.adminUser.findUnique({
       where: { id: decoded.sub },
-      select: { id: true, role: true, collegeId: true, name: true, email: true, isActive: true },
+      select: {
+        id: true,
+        role: true,
+        collegeId: true,
+        name: true,
+        email: true,
+        isActive: true,
+        colleges: { select: { collegeId: true }, orderBy: { assignedAt: 'asc' } },
+      },
     });
     if (!admin || !admin.isActive) {
       throw new AppError(401, 'Admin account is inactive or missing');
     }
+    const collegeIds = extractAdminCollegeIds(admin);
     req.admin = {
       id: admin.id,
       actor: 'ADMIN',
       role: admin.role,
-      collegeId: admin.collegeId,
+      collegeId: admin.collegeId ?? collegeIds[0] ?? null,
+      collegeIds,
       name: admin.name,
       email: admin.email,
     };
@@ -92,8 +115,8 @@ export function requireSuperAdmin(req: Request, _res: Response, next: NextFuncti
 }
 
 /**
- * Enforces college-level RBAC scoping:
- * - COLLEGE_STAFF can only access their assigned collegeId (403 on cross-college requests).
+ * Enforces college-level RBAC scoping for single-college validation & targets:
+ * - COLLEGE_STAFF can access any of their assigned colleges (403 on unassigned college requests).
  * - SUPER_ADMIN can access any requested collegeId or all colleges when omitted.
  */
 export function resolveScopedCollegeId(req: Request, requestedCollegeId?: string | null): string | undefined {
@@ -101,13 +124,47 @@ export function resolveScopedCollegeId(req: Request, requestedCollegeId?: string
     throw new AppError(401, 'Admin context missing');
   }
   if (req.admin.role === AdminRole.COLLEGE_STAFF) {
-    if (!req.admin.collegeId) {
+    const allowedIds = req.admin.collegeIds.length > 0 ? req.admin.collegeIds : req.admin.collegeId ? [req.admin.collegeId] : [];
+    if (allowedIds.length === 0) {
       throw new AppError(403, 'Staff account has no college assigned');
     }
-    if (requestedCollegeId && requestedCollegeId !== 'ALL' && requestedCollegeId !== req.admin.collegeId) {
-      throw new AppError(403, 'Access denied for the requested college');
+    if (requestedCollegeId && requestedCollegeId !== 'ALL') {
+      if (!allowedIds.includes(requestedCollegeId)) {
+        throw new AppError(403, 'Access denied for the requested college');
+      }
+      return requestedCollegeId;
     }
-    return req.admin.collegeId;
+    return allowedIds[0];
+  }
+  if (!requestedCollegeId || requestedCollegeId === 'ALL') {
+    return undefined;
+  }
+  return requestedCollegeId;
+}
+
+/**
+ * Returns a Prisma-compatible collegeId filter (`string | { in: string[] } | undefined`)
+ * so COLLEGE_STAFF assigned to multiple colleges can query across all their assigned colleges.
+ */
+export function resolveScopedCollegeFilter(
+  req: Request,
+  requestedCollegeId?: string | null,
+): string | { in: string[] } | undefined {
+  if (!req.admin) {
+    throw new AppError(401, 'Admin context missing');
+  }
+  if (req.admin.role === AdminRole.COLLEGE_STAFF) {
+    const allowedIds = req.admin.collegeIds.length > 0 ? req.admin.collegeIds : req.admin.collegeId ? [req.admin.collegeId] : [];
+    if (allowedIds.length === 0) {
+      throw new AppError(403, 'Staff account has no college assigned');
+    }
+    if (requestedCollegeId && requestedCollegeId !== 'ALL') {
+      if (!allowedIds.includes(requestedCollegeId)) {
+        throw new AppError(403, 'Access denied for the requested college');
+      }
+      return requestedCollegeId;
+    }
+    return allowedIds.length === 1 ? allowedIds[0] : { in: allowedIds };
   }
   if (!requestedCollegeId || requestedCollegeId === 'ALL') {
     return undefined;

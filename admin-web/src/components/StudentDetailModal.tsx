@@ -209,14 +209,22 @@ function statusBadgeClass(status: string) {
               <div className="space-y-1.5 text-xs">
                 <div className="font-bold text-slate-700">Fee Ledger Entries (Including Admin-Only Non-Receipted)</div>
                 {data.feeSummary.entries.map((e: any) => (
-                  <div key={e.id} className="flex justify-between p-2 rounded-lg bg-slate-50 border border-slate-100">
-                    <span>
-                      {e.title}{' '}
-                      {!e.isStudentVisible && (
-                        <span className="ml-1 px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 text-[10px]">Admin-Only</span>
+                  <div key={e.id} className="flex justify-between gap-2 p-2 rounded-lg bg-slate-50 border border-slate-100">
+                    <div>
+                      <span>
+                        {e.title}{' '}
+                        {!e.isStudentVisible && (
+                          <span className="ml-1 px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 text-[10px]">Admin-Only</span>
+                        )}
+                      </span>
+                      {e.createdByName && (
+                        <div className="text-[10px] text-slate-500 mt-0.5">
+                          Collected / Added by: <span className="font-medium text-slate-700">{e.createdByName}</span>
+                          {e.createdByRole ? ` (${e.createdByRole === 'SUPER_ADMIN' ? 'Admin' : 'Staff'})` : ''}
+                        </div>
                       )}
-                    </span>
-                    <span className="font-semibold">
+                    </div>
+                    <span className="font-semibold shrink-0">
                       {e.direction === 'CREDIT' ? '− ' : ''}₹{e.amount.toLocaleString('en-IN')}
                     </span>
                   </div>

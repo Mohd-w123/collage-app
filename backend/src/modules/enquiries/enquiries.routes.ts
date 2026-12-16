@@ -3,13 +3,13 @@ import { z } from 'zod';
 import { EnquiryStatus } from '@prisma/client';
 import { prisma } from '../../config/prisma.js';
 import { AppError } from '../../app.js';
-import { requireAdmin, resolveScopedCollegeId } from '../../middleware/auth.js';
+import { requireAdmin, resolveScopedCollegeFilter, resolveScopedCollegeId } from '../../middleware/auth.js';
 
 export const enquiriesRouter = Router();
 
 enquiriesRouter.get('/', requireAdmin, async (req, res, next) => {
   try {
-    const scopedCollegeId = resolveScopedCollegeId(req, req.query.collegeId as string | undefined);
+    const scopedCollegeId = resolveScopedCollegeFilter(req, req.query.collegeId as string | undefined);
     const status = req.query.status as EnquiryStatus | undefined;
     const search = (req.query.search as string | undefined)?.trim();
 

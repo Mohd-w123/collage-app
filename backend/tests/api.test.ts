@@ -11,7 +11,12 @@ import {
   resolveCollegeIciciCredentials,
   verifyIciciSecureHash,
 } from '../src/modules/payments/gateway.adapter.js';
-import { formatInactiveStudentMessage, requireSuperAdmin } from '../src/middleware/auth.js';
+import {
+  formatInactiveStudentMessage,
+  requireSuperAdmin,
+  resolveScopedCollegeFilter,
+  resolveScopedCollegeId,
+} from '../src/middleware/auth.js';
 import { parsePaymentBreakup, parseWorkbookRows } from '../src/modules/excel/excel.routes.js';
 import { buildStudentBulkImportWorkbook } from '../src/modules/excel/excel-template.js';
 import { renderReceiptPdfBuffer } from '../src/utils/receipt-pdf.js';
@@ -44,6 +49,28 @@ describe('Backend API & Gateway Adapter Smoke Tests', () => {
       .patch('/api/admin/students/stu_1')
       .send({ studentName: 'Updated Name' });
     expect(adminStudentEdit.status).toBe(401);
+
+    const offlineFeesList = await request(app).get('/api/admin/fees/offline-payments');
+    expect(offlineFeesList.status).toBe(401);
+  });
+
+  it('scopes multi-college COLLEGE_STAFF properly via resolveScopedCollegeId and resolveScopedCollegeFilter', () => {
+    const reqMulti = {
+      admin: {
+        id: 'adm_staff',
+        actor: 'ADMIN' as const,
+        role: 'COLLEGE_STAFF' as const,
+        collegeId: 'col_1',
+        collegeIds: ['col_1', 'col_2'],
+        name: 'Multi Staff',
+        email: 'multi@example.com',
+      },
+    } as any;
+
+    expect(resolveScopedCollegeFilter(reqMulti, 'ALL')).toEqual({ in: ['col_1', 'col_2'] });
+    expect(resolveScopedCollegeFilter(reqMulti, 'col_2')).toBe('col_2');
+    expect(resolveScopedCollegeId(reqMulti, 'col_2')).toBe('col_2');
+    expect(() => resolveScopedCollegeId(reqMulti, 'col_3')).toThrowError(/Access denied/);
   });
 
   it('allows only SUPER_ADMIN to pass requireSuperAdmin middleware', () => {
@@ -215,6 +242,7 @@ describe('Backend API & Gateway Adapter Smoke Tests', () => {
       sessionName: '2025-26',
       amount: 5000,
       paymentMode: 'OFFLINE_CASH',
+      collectedBy: 'Office Collector',
       issuedAt: new Date('2025-07-10T12:00:00Z'),
     });
     expect(pdfBuf.subarray(0, 4).toString('utf8')).toBe('%PDF');
