@@ -334,24 +334,93 @@ export async function parseWorkbookRows(buffer: Buffer): Promise<{ rows: ParsedR
   return { rows, headerDetectedRow: headerRowIdx };
 }
 
+export type DuplicateMatchField = 'Registration_No' | 'Enrollment_No' | 'Aadhar_Number';
+
+export interface ExistingStudentLookupRecord {
+  id: string;
+  collegeId: string;
+  registrationNo: string;
+  enrollmentNo: string | null;
+  aadharNumber: string;
+  email: string | null;
+}
+
+export function buildExistingStudentLookup(existingStudents: ExistingStudentLookupRecord[]) {
+  const byReg = new Map<string, ExistingStudentLookupRecord>();
+  const byCollegeEnrollment = new Map<string, ExistingStudentLookupRecord>();
+  const byAadhar = new Map<string, ExistingStudentLookupRecord>();
+
+  for (const s of existingStudents) {
+    const regKey = s.registrationNo.trim().toUpperCase();
+    if (regKey && !byReg.has(regKey)) byReg.set(regKey, s);
+
+    const enrollKey = (s.enrollmentNo || '').trim().toUpperCase();
+    if (enrollKey) {
+      const composite = `${s.collegeId}:${enrollKey}`;
+      if (!byCollegeEnrollment.has(composite)) byCollegeEnrollment.set(composite, s);
+    }
+
+    const aadharKey = (s.aadharNumber || '').replace(/\D/g, '');
+    if (aadharKey.length === 12 && !byAadhar.has(aadharKey)) {
+      byAadhar.set(aadharKey, s);
+    }
+  }
+
+  return { byReg, byCollegeEnrollment, byAadhar };
+}
+
+export function matchExistingStudent(
+  lookup: ReturnType<typeof buildExistingStudentLookup>,
+  input: {
+    registrationNo?: string;
+    collegeId?: string;
+    enrollmentNo?: string;
+    aadharNumber?: string;
+  },
+): { student: ExistingStudentLookupRecord; matchedBy: DuplicateMatchField } | null {
+  const regKey = (input.registrationNo || '').trim().toUpperCase();
+  if (regKey) {
+    const byReg = lookup.byReg.get(regKey);
+    if (byReg) return { student: byReg, matchedBy: 'Registration_No' };
+  }
+
+  const enrollKey = (input.enrollmentNo || '').trim().toUpperCase();
+  if (input.collegeId && enrollKey) {
+    const byEnroll = lookup.byCollegeEnrollment.get(`${input.collegeId}:${enrollKey}`);
+    if (byEnroll) return { student: byEnroll, matchedBy: 'Enrollment_No' };
+  }
+
+  const aadharKey = (input.aadharNumber || '').replace(/\D/g, '');
+  if (aadharKey.length === 12) {
+    const byAadhar = lookup.byAadhar.get(aadharKey);
+    if (byAadhar) return { student: byAadhar, matchedBy: 'Aadhar_Number' };
+  }
+
+  return null;
+}
+
 async function validateRows(rows: ParsedRow[], allowedCollegeIds?: string[]) {
   const [colleges, courses, sessions, existingStudents, existingReceipts] = await Promise.all([
     prisma.college.findMany(),
     prisma.course.findMany(),
     prisma.academicSession.findMany(),
-    prisma.student.findMany({ select: { id: true, registrationNo: true, email: true } }),
+    prisma.student.findMany({
+      select: { id: true, collegeId: true, registrationNo: true, enrollmentNo: true, aadharNumber: true, email: true },
+    }),
     prisma.receipt.findMany({ select: { receiptNo: true } }),
   ]);
 
   const collegeByName = new Map(colleges.map((c) => [c.name.toLowerCase(), c]));
   const sessionByName = new Map(sessions.map((s) => [s.name.toLowerCase(), s]));
-  const existingByReg = new Map(existingStudents.map((s) => [s.registrationNo.toUpperCase(), s]));
+  const existingLookup = buildExistingStudentLookup(existingStudents);
   const existingByEmail = new Map(
     existingStudents.filter((s) => Boolean(s.email)).map((s) => [s.email!.toLowerCase(), s]),
   );
   const existingReceiptNos = new Set(existingReceipts.map((r) => r.receiptNo.toUpperCase()));
 
   const seenRegsInFile = new Set<string>();
+  const seenEnrollmentsInFile = new Set<string>();
+  const seenAadharsInFile = new Set<string>();
   const seenEmailsInFile = new Set<string>();
   const seenReceiptsInFile = new Set<string>();
 
@@ -417,6 +486,22 @@ async function validateRows(rows: ParsedRow[], allowedCollegeIds?: string[]) {
       seenRegsInFile.add(row.registrationNo);
     }
 
+    const normEnrollment = row.enrollmentNo.trim().toUpperCase();
+    if (normEnrollment) {
+      const fileEnrollKey = `${row.collegeName.trim().toLowerCase()}:${normEnrollment}`;
+      if (seenEnrollmentsInFile.has(fileEnrollKey)) {
+        errors.push(`Duplicate Enrollment_No "${row.enrollmentNo}" within Excel file`);
+      }
+      seenEnrollmentsInFile.add(fileEnrollKey);
+    }
+
+    if (row.aadharNumber && row.aadharNumber.length === 12) {
+      if (seenAadharsInFile.has(row.aadharNumber)) {
+        errors.push(`Duplicate Aadhar_Number "${row.aadharNumber}" within Excel file`);
+      }
+      seenAadharsInFile.add(row.aadharNumber);
+    }
+
     if (row.email) {
       if (seenEmailsInFile.has(row.email)) {
         errors.push(`Duplicate Email_ID "${row.email}" within Excel file`);
@@ -424,9 +509,14 @@ async function validateRows(rows: ParsedRow[], allowedCollegeIds?: string[]) {
       seenEmailsInFile.add(row.email);
     }
 
-    const existingReg = row.registrationNo ? existingByReg.get(row.registrationNo) : undefined;
+    const matched = matchExistingStudent(existingLookup, {
+      registrationNo: row.registrationNo,
+      collegeId: college?.id,
+      enrollmentNo: row.enrollmentNo,
+      aadharNumber: row.aadharNumber,
+    });
     const existingEmail = row.email ? existingByEmail.get(row.email) : undefined;
-    if (existingEmail && (!existingReg || existingEmail.id !== existingReg.id)) {
+    if (existingEmail && (!matched || existingEmail.id !== matched.student.id)) {
       errors.push(`Email_ID "${row.email}" already belongs to another student`);
     }
 
@@ -449,8 +539,10 @@ async function validateRows(rows: ParsedRow[], allowedCollegeIds?: string[]) {
       course,
       session,
       breakupReceipts: breakup.items,
-      isDuplicateInDb: Boolean(existingReg),
-      existingStudentId: existingReg?.id ?? null,
+      isDuplicateInDb: Boolean(matched),
+      matchedBy: matched?.matchedBy ?? null,
+      existingRegistrationNo: matched?.student.registrationNo ?? null,
+      existingStudentId: matched?.student.id ?? null,
       errors,
       isValid: errors.length === 0,
     };
@@ -474,7 +566,7 @@ excelRouter.post('/preview', requireAdmin, uploadExcel.single('file'), async (re
       errorCount: validated.filter((v) => !v.isValid).length,
       rows: validated.map((v) => ({
         rowNumber: v.row.rowNumber,
-        registrationNo: v.row.registrationNo,
+        registrationNo: v.row.registrationNo || v.existingRegistrationNo || '',
         enrollmentNo: v.row.enrollmentNo,
         studentName: v.row.studentName,
         collegeName: v.row.collegeName,
@@ -483,6 +575,7 @@ excelRouter.post('/preview', requireAdmin, uploadExcel.single('file'), async (re
         pendingFeeAmount: v.row.pendingFeeAmount,
         receiptCount: v.breakupReceipts.length,
         isDuplicateInDb: v.isDuplicateInDb,
+        matchedBy: v.matchedBy,
         isValid: v.isValid,
         errors: v.errors,
       })),
@@ -540,10 +633,10 @@ excelRouter.post('/import', requireAdmin, uploadExcel.single('file'), async (req
         skippedCount++;
         reportRows.push({
           rowNumber: item.row.rowNumber,
-          registrationNo: item.row.registrationNo,
+          registrationNo: item.row.registrationNo || item.existingRegistrationNo || '',
           studentName: item.row.studentName,
           status: 'SKIPPED_DUPLICATE',
-          message: 'Skipped: Registration_No already exists in database',
+          message: `Skipped: ${item.matchedBy || 'Student'} already exists in database`,
         });
         continue;
       }
@@ -569,10 +662,10 @@ excelRouter.post('/import', requireAdmin, uploadExcel.single('file'), async (req
           successCount++;
           reportRows.push({
             rowNumber: item.row.rowNumber,
-            registrationNo: item.row.registrationNo,
+            registrationNo: item.row.registrationNo || item.existingRegistrationNo || '',
             studentName: item.row.studentName,
             status: 'UPDATED',
-            message: 'Updated existing student profile & status',
+            message: `Updated existing student profile & status (matched by ${item.matchedBy || 'Registration_No'})`,
           });
           continue;
         }

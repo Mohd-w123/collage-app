@@ -17,7 +17,12 @@ import {
   resolveScopedCollegeFilter,
   resolveScopedCollegeId,
 } from '../src/middleware/auth.js';
-import { parsePaymentBreakup, parseWorkbookRows } from '../src/modules/excel/excel.routes.js';
+import {
+  buildExistingStudentLookup,
+  matchExistingStudent,
+  parsePaymentBreakup,
+  parseWorkbookRows,
+} from '../src/modules/excel/excel.routes.js';
 import { buildStudentBulkImportWorkbook } from '../src/modules/excel/excel-template.js';
 import { renderReceiptPdfBuffer } from '../src/utils/receipt-pdf.js';
 import { env } from '../src/config/env.js';
@@ -304,5 +309,51 @@ describe('Backend API & Gateway Adapter Smoke Tests', () => {
     expect(parsed.rows.length).toBeGreaterThan(0);
     expect(parsed.rows[0].registrationNo).toBe('');
     expect(parsed.rows[0].email).toBe('');
+  });
+
+  it('matches existing students by Enrollment_No and Aadhar_Number when Registration_No is blank', () => {
+    const lookup = buildExistingStudentLookup([
+      {
+        id: 'stu_1',
+        collegeId: 'col_nipc',
+        registrationNo: 'NIPC-2025-EE-1Y-201',
+        enrollmentNo: 'EE20250056/109',
+        aadharNumber: '861694620658',
+        email: null,
+      },
+    ]);
+
+    expect(
+      matchExistingStudent(lookup, {
+        registrationNo: '',
+        collegeId: 'col_nipc',
+        enrollmentNo: 'ee20250056/109',
+        aadharNumber: '999999999999',
+      }),
+    ).toMatchObject({
+      matchedBy: 'Enrollment_No',
+      student: { id: 'stu_1', registrationNo: 'NIPC-2025-EE-1Y-201' },
+    });
+
+    expect(
+      matchExistingStudent(lookup, {
+        registrationNo: '',
+        collegeId: 'col_nipc',
+        enrollmentNo: '',
+        aadharNumber: '861694620658',
+      }),
+    ).toMatchObject({
+      matchedBy: 'Aadhar_Number',
+      student: { id: 'stu_1', registrationNo: 'NIPC-2025-EE-1Y-201' },
+    });
+
+    expect(
+      matchExistingStudent(lookup, {
+        registrationNo: '',
+        collegeId: 'col_other',
+        enrollmentNo: 'EE20250056/109',
+        aadharNumber: '111122223333',
+      }),
+    ).toBeNull();
   });
 });

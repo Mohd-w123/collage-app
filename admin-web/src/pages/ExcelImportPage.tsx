@@ -153,7 +153,13 @@ export function ExcelImportPage() {
                       <td className="p-2">{r.receiptCount > 0 ? `${r.receiptCount} split` : 'Summary'}</td>
                       <td className="p-2">
                         {r.isValid ? (
-                          r.isDuplicateInDb ? <span className="text-amber-600 font-semibold">Duplicate Reg No</span> : <span className="text-emerald-600 font-semibold">Valid</span>
+                          r.isDuplicateInDb ? (
+                            <span className="text-amber-600 font-semibold">
+                              Duplicate ({r.matchedBy || 'Existing'})
+                            </span>
+                          ) : (
+                            <span className="text-emerald-600 font-semibold">Valid</span>
+                          )
                         ) : (
                           <span className="text-rose-600">{r.errors.join('; ')}</span>
                         )}
