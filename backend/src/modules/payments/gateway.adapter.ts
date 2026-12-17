@@ -1,9 +1,9 @@
 import crypto from 'node:crypto';
 import { env } from '../../config/env.js';
 
-export const ICICI_UAT_DEFAULT_MERCHANT_ID = '100000000007164';
-export const ICICI_UAT_DEFAULT_AGGREGATOR_ID = 'A100000000007164';
-export const ICICI_UAT_DEFAULT_SECRET_KEY = 'db06cca0-838b-4e01-8b20-6ac446ffb6bd';
+export const ICICI_UAT_DEFAULT_MERCHANT_ID = '100000000010247';
+export const ICICI_UAT_DEFAULT_AGGREGATOR_ID = '100000000010246';
+export const ICICI_UAT_DEFAULT_SECRET_KEY = '317fe3b5-5915-480b-88df-09b962665512';
 export const ICICI_UAT_DEFAULT_APP_ID = '80bc18249511f868';
 
 export interface CollegeGatewayConfig {
@@ -202,11 +202,23 @@ export function generateIciciSecureHash(payload: Record<string, unknown>, secret
 export function verifyIciciSecureHash(payload: Record<string, unknown>, secretKey: string): boolean {
   const receivedHash = typeof payload.secureHash === 'string' ? payload.secureHash.trim().toLowerCase() : '';
   if (!/^[0-9a-f]{64}$/.test(receivedHash)) return false;
-  const expected = generateIciciSecureHash(payload, secretKey);
-  const expectedBuf = Buffer.from(expected, 'utf8');
   const actualBuf = Buffer.from(receivedHash, 'utf8');
-  if (expectedBuf.length !== actualBuf.length) return false;
-  return crypto.timingSafeEqual(expectedBuf, actualBuf);
+
+  const matches = (candidate: Record<string, unknown>) => {
+    const expected = generateIciciSecureHash(candidate, secretKey);
+    const expectedBuf = Buffer.from(expected, 'utf8');
+    return expectedBuf.length === actualBuf.length && crypto.timingSafeEqual(expectedBuf, actualBuf);
+  };
+
+  if (matches(payload)) return true;
+
+  // ICICI PG STATUS responses include `"oth_charge": false` in JSON while omitting it from secureHash computation
+  if (payload.oth_charge === false) {
+    const { oth_charge: _ignored, ...withoutFalseOthCharge } = payload;
+    if (matches(withoutFalseOthCharge)) return true;
+  }
+
+  return false;
 }
 
 /**

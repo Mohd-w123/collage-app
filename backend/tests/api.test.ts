@@ -157,12 +157,24 @@ describe('Backend API & Gateway Adapter Smoke Tests', () => {
       udfFields: { udf21: 'NIPC' },
       emptyField: '',
     };
-    const secret = 'db06cca0-838b-4e01-8b20-6ac446ffb6bd';
+    const secret = '317fe3b5-5915-480b-88df-09b962665512';
     const secureHash = generateIciciSecureHash(samplePayload, secret);
     expect(secureHash).toMatch(/^[0-9a-f]{64}$/);
 
     expect(verifyIciciSecureHash({ ...samplePayload, secureHash }, secret)).toBe(true);
     expect(verifyIciciSecureHash({ ...samplePayload, amount: '9999.00', secureHash }, secret)).toBe(false);
+
+    // Real ICICI UAT STATUS response signature where oth_charge=false is omitted from secureHash
+    const uatStatusResponse = {
+      secureHash: '34e214c2391df54e92eb7e4367387fffab0928023df7b2b56ebabaca995a8db9',
+      merchantId: '100000000010247',
+      respDescription: 'Awaiting user action',
+      merchantTxnNo: 'NIPC1797492574058',
+      aggregatorID: '100000000010246',
+      oth_charge: false,
+      responseCode: 'P0030',
+    };
+    expect(verifyIciciSecureHash(uatStatusResponse, secret)).toBe(true);
   });
 
   it('ignores seeded placeholder MID and resolves UAT or college override credentials', () => {
